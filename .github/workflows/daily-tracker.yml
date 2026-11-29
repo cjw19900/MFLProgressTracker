@@ -1,0 +1,54 @@
+name: Daily Progression Tracker (public API)
+
+# Daily after the 09:00 UTC export build. Also runnable from the Actions tab, or by pushing a commit to
+# api-pipeline whose message contains [run-daily]. (Schedules only run once this file is on main.)
+on:
+  schedule:
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+  push:
+    branches: [api-pipeline]
+
+permissions:
+  contents: write
+
+jobs:
+  daily-tracker:
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[run-daily]')
+    runs-on: ubuntu-latest
+    concurrency: { group: api-data, cancel-in-progress: false }
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v5
+        with: { path: code }
+      - name: Checkout api-data branch (if it exists)
+        uses: actions/checkout@v5
+        with: { ref: api-data, path: api-data }
+        continue-on-error: true
+      - name: Checkout api-sales branch for Fair Value (if it exists)
+        uses: actions/checkout@v5
+        with: { ref: api-sales, path: api-sales, sparse-checkout: reports }
+        continue-on-error: true
+      - uses: actions/setup-node@v5
+        with: { node-version: '24' }
+      - run: npm ci --no-audit --no-fund
+        working-directory: code
+      - name: Run tracker
+        run: mkdir -p api-data && node code/scripts/daily-tracker.js
+        env:
+          OUT_DIR: ${{ github.workspace }}/api-data
+          MFL_API_TOKEN: ${{ secrets.MFL_API_TOKEN }}
+          MAX_CHECK_CALLS: '6000'
+          FV_FILE: ${{ github.workspace }}/api-sales/reports/fair_value.json
+      - name: Upload latest workbook
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tracker
+          path: api-data/seasons/*/tracker_*.xlsx
+      - name: Publish to api-data branch
+        if: always()
+        run: bash code/scripts/publish-api-data.sh api-data "Tracker $(date -u +%Y-%m-%d)"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}

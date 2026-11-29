@@ -1,0 +1,51 @@
+name: Sales Report (one-off Fair Value)
+
+# Run from the Actions tab (Run workflow), or push a commit to api-pipeline whose message contains [run-sales].
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Days of sales history'
+        default: '120'
+  push:
+    branches: [api-pipeline]
+
+permissions:
+  contents: write
+
+jobs:
+  sales-report:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[run-sales]')
+    runs-on: ubuntu-latest
+    concurrency: { group: api-sales, cancel-in-progress: false }
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v5
+        with: { path: code }
+      - name: Checkout api-sales branch (if it exists)
+        uses: actions/checkout@v5
+        with: { ref: api-sales, path: api-data }
+        continue-on-error: true
+      - uses: actions/setup-node@v5
+        with: { node-version: '24' }
+      - run: npm ci --no-audit --no-fund
+        working-directory: code
+      - name: Build sales report
+        run: mkdir -p api-data && node code/scripts/sales-report.js
+        env:
+          OUT_DIR: ${{ github.workspace }}/api-data
+          DAYS: ${{ github.event.inputs.days || '120' }}
+          TIME_BUDGET_MIN: '320'
+          MFL_API_TOKEN: ${{ secrets.MFL_API_TOKEN }}
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sales-report
+          path: api-data/reports/
+      - name: Publish to api-data branch
+        if: always()
+        run: bash code/scripts/publish-api-data.sh api-sales "Sales report $(date -u +%Y-%m-%d)"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}

@@ -1,0 +1,7 @@
+{
+  "name": "mfl-progress-tracker",
+  "private": true,
+  "description": "MFL progression tracker + fair value pipeline on the public MFL API",
+  "engines": { "node": ">=20" },
+  "dependencies": { "exceljs": "^4.4.0" }
+}
