@@ -154,17 +154,13 @@ async function firstTeam(players, clubs, state) {
   for (const p of inTeam) dist[p.startSeason] = (dist[p.startSeason] || 0) + 1;
   const top = Object.entries(dist).sort((a, b) => b[1] - a[1]).slice(0, 6);
   console.log(`Contract startSeason distribution (top): ${top.map(([s, n]) => `${s}:${n}`).join(', ')}  | export season ${state.season}`);
-  // Contract season numbering may differ from the export's season number, so work out "this season" in contract
-  // numbering: the export's own number if contracts use it, otherwise the highest startSeason held by >=100 players.
-  let seasonNum = dist[state.season] ? state.season : null;
-  if (seasonNum == null) {
-    const big = Object.entries(dist).filter(([k, n]) => k !== 'null' && n >= 100).map(([k]) => Number(k));
-    seasonNum = big.length ? Math.max(...big) : null;
-  }
+  // Contracts use their own season numbering (30 Nov 2026: export season 18 = contract season 28) and nearly
+  // every contract is re-dated each season, so "this season" in contract numbering = the most common startSeason.
+  const seasonNum = top.length && top[0][0] !== 'null' ? Number(top[0][0]) : null;
   console.log(`This season in contract numbering: ${seasonNum ?? 'unknown (checking all players in teams)'}`);
   state.contractSeason = seasonNum;
-  let cands = inTeam.filter(p => !V[p.id]);
-  if (seasonNum != null) cands = cands.filter(p => p.startSeason == null || p.startSeason >= seasonNum);
+  // Contracts are re-dated every season, so startSeason can't pre-filter; the batched progression check does.
+  const cands = inTeam.filter(p => !V[p.id]);
   // Candidate list for an external (browser) run — written before any API call so it exists even when blocked.
   wr('state/ft_candidates.json', { season: state.season, contractSeason: seasonNum, seasonStart: state.seasonStart || null,
     ids: cands.map(p => p.id), joinersNeedingFirstProgress: Object.entries(V).filter(([, v]) => v.s === 'N' && !v.firstProgressed && !v.fpChecked).map(([id]) => Number(id)) });
@@ -205,14 +201,11 @@ async function firstTeam(players, clubs, state) {
     if (budget < 3) break;
     if (!(p.id in prior)) continue;
     try {
-    let firstProgressed = null;
+    const firstProgressed = null;
     if (prior[p.id]) {
-      const h = (await spend(`/players/${p.id}/experiences/history`)).sort((a, b) => a.date - b.date);
-      if (h.some(e => (e.reasonType === 'TRAINING' || e.reasonType === 'MATCH') && e.date < S0)) {
-        V[p.id] = { s: 'R', why: 'progressed in a team before this season' }; checked++; continue;
-      }
-      const f = h.find(e => (e.reasonType === 'TRAINING' || e.reasonType === 'MATCH') && e.date >= S0);
-      firstProgressed = f ? f.date : null;
+      // Any attribute change before this season means he was already developing (in a team, or the DC).
+      // Known gap: a Development Center graduate whose only earlier change was in the DC is treated as returning.
+      V[p.id] = { s: 'R', why: 'progressed before this season' }; checked++; continue;
     }
     // Contract history (newest first). Any pre-season contract with a non-DC club = returning.
     let before = null, returning = false, joined = null, any = false;
