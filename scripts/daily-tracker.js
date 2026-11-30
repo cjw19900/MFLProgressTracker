@@ -46,13 +46,12 @@ async function main() {
     console.log(`Build ${new Date(b.generatedAt).toISOString()} (${b.trigger}, season ${b.season})...`);
     const players = await M.downloadExport(b.url);
     latest = { build: b, players };
-    await classifyClubs(players, clubs);
     const snap = {};
     for (const p of players.values()) snap[p.id] = slim(p);
 
     if (!state || b.season !== state.season) {
       if (state) console.log(`Season changed ${state.season} -> ${b.season}: new baseline, previous season files kept as-is.`);
-      state = { season: b.season, baselineGeneratedAt: b.generatedAt, lastGeneratedAt: b.generatedAt, days: [], seasonStart: null };
+      state = { season: b.season, baselineGeneratedAt: b.generatedAt, lastGeneratedAt: b.generatedAt, days: [], seasonStart: b.trigger === 'ROLLOVER' ? b.generatedAt : null };
       baseline = snap; prev = snap;
       wr('state/firstteam.json', { season: b.season, verdicts: {} });
       continue; // baseline build: no diff
@@ -61,13 +60,16 @@ async function main() {
     const changes = {}, rostered = [];
     for (const p of players.values()) {
       if (!baseline[p.id]) baseline[p.id] = snap[p.id];
-      if (!isTeam(p, clubs)) continue;
+      if (!isTeam(p)) continue;
       rostered.push(p.id);
       const a = prev[p.id], c = snap[p.id];
       if (!a) continue;
       const dO = c[0] - a[0], d6 = six(c) - six(a);
       if (dO || d6) changes[p.id] = [dO, d6];
     }
+    const allChanged = {};
+    for (const p of players.values()) { const a = prev[p.id], c = snap[p.id]; if (a && (c[0] !== a[0] || six(c) !== six(a))) allChanged[p.id] = 1; }
+    nonTeamDiagnostics(players, allChanged);
     const date = day(b.generatedAt);
     wr(`seasons/S${state.season}/days/${date}.json`, { date, generatedAt: b.generatedAt, changes, rostered });
     state.days = state.days.filter(d => d !== date).concat(date);
@@ -82,7 +84,16 @@ async function main() {
   wr('state/tracker.json', state);
 
   const { players } = latest;
-  const ft = await firstTeam(players, clubs, state);
+  let ft;
+  try {
+    ft = await firstTeam(players, clubs, state);
+  } catch (e) {
+    if (!e.blocked) throw e;
+    console.warn(`MFL API is blocking this runner (${e.message}). First-team checks skipped this run — Tab 1 is unaffected; progress so far is kept and checks resume when access works.`);
+    ft = rd('state/firstteam.json', { season: state.season, verdicts: {} });
+    ft.apiBlocked = true;
+    wr('state/firstteam.json', ft);
+  }
   wr('state/tracker.json', state);
   wr('state/clubs.json', clubs);
 
@@ -90,37 +101,23 @@ async function main() {
   console.log(`Done in ${Math.round((Date.now() - t0) / 1000)}s, ${M.callCount()} API calls.`);
 }
 
-const isTeam = (p, clubs) => p.clubId != null && clubs[p.clubId] !== 'DEVELOPMENT_CENTER';
+// A league team is a club with a division. Arena and Development Center clubs have no division (checked
+// 30 Nov 2026: the division-less clubs are type ARENA), so this needs no API call.
+const isTeam = p => p.clubId != null && p.clubDivision != null;
+const NON_TEAM_TYPES = new Set(['DEVELOPMENT_CENTER', 'ARENA']);
 
-// Development Center clubs aren't flagged in the export. Regular clubs carry a division; anything in a club
-// without a division gets looked up once via /clubs/{id} and cached.
-async function classifyClubs(players, clubs) {
-  const unknown = new Set();
-  for (const p of players.values()) {
-    if (p.clubId == null || clubs[p.clubId]) continue;
-    if (p.clubDivision != null) clubs[p.clubId] = 'REGULAR';
-    else unknown.add(p.clubId);
-  }
-  let n = 0;
-  for (const id of unknown) {
-    if (n++ >= 300) { console.warn('  >300 division-less clubs; rest left unclassified (treated as teams).'); break; }
-    try {
-      const r = await M.api(`/clubs/${id}`);
-      const c = r.club || r;
-      clubs[id] = c.type || c.clubType || 'REGULAR';
-    } catch (e) { console.warn(`  club ${id}: ${e.message}`); }
-  }
-  if (unknown.size) {
-    const dc = Object.entries(clubs).filter(([, t]) => t === 'DEVELOPMENT_CENTER').length;
-    console.log(`  checked ${Math.min(unknown.size, 300)} division-less clubs; ${dc} Development Center clubs known.`);
-  }
+// Log how many players sit in division-less (Arena / DC) clubs, and whether any of them progressed.
+function nonTeamDiagnostics(players, changes) {
+  let n = 0, moved = 0;
+  for (const p of players.values()) if (p.clubId != null && p.clubDivision == null) { n++; if (changes[p.id]) moved++; }
+  console.log(`  ${n.toLocaleString()} players in Arena/DC clubs (excluded), ${moved.toLocaleString()} of them changed stats`);
 }
 
 async function clubType(id, clubs) {
   if (id == null) return null;
   if (clubs[id]) return clubs[id];
   try { const r = await M.api(`/clubs/${id}`); const c = r.club || r; clubs[id] = c.type || c.clubType || 'REGULAR'; }
-  catch { clubs[id] = 'UNKNOWN'; }
+  catch (e) { if (e.blocked) throw e; clubs[id] = 'UNKNOWN'; }
   return clubs[id];
 }
 
@@ -134,7 +131,7 @@ async function firstTeam(players, clubs, state) {
 
   // Season start = most recent rollover = latest NEW_AGE date (every player ages at the rollover).
   if (process.env.SEASON_START) state.seasonStart = isNaN(process.env.SEASON_START) ? Date.parse(process.env.SEASON_START) : Number(process.env.SEASON_START);
-  const inTeam = [...players.values()].filter(p => isTeam(p, clubs));
+  const inTeam = [...players.values()].filter(p => isTeam(p));
   if (!state.seasonStart) {
     const dates = [];
     for (const p of inTeam.slice(0, 5)) {
@@ -154,10 +151,15 @@ async function firstTeam(players, clubs, state) {
   for (const p of inTeam) dist[p.startSeason] = (dist[p.startSeason] || 0) + 1;
   const top = Object.entries(dist).sort((a, b) => b[1] - a[1]).slice(0, 6);
   console.log(`Contract startSeason distribution (top): ${top.map(([s, n]) => `${s}:${n}`).join(', ')}  | export season ${state.season}`);
-  // A first-ever team contract this season must have startSeason >= the newest season in use. If the export
-  // season number doesn't appear at all, fall back to the max startSeason seen in the top buckets.
-  const seasonNum = dist[state.season] ? state.season : null;
-
+  // Contract season numbering may differ from the export's season number, so work out "this season" in contract
+  // numbering: the export's own number if contracts use it, otherwise the highest startSeason held by >=100 players.
+  let seasonNum = dist[state.season] ? state.season : null;
+  if (seasonNum == null) {
+    const big = Object.entries(dist).filter(([k, n]) => k !== 'null' && n >= 100).map(([k]) => Number(k));
+    seasonNum = big.length ? Math.max(...big) : null;
+  }
+  console.log(`This season in contract numbering: ${seasonNum ?? 'unknown (checking all players in teams)'}`);
+  state.contractSeason = seasonNum;
   let cands = inTeam.filter(p => !V[p.id]);
   if (seasonNum != null) cands = cands.filter(p => p.startSeason == null || p.startSeason >= seasonNum);
   console.log(`First-team candidates to check: ${cands.length.toLocaleString()} (budget ${budget} calls)`);
@@ -180,6 +182,7 @@ async function firstTeam(players, clubs, state) {
   for (const p of cands) {
     if (budget < 3) break;
     if (!(p.id in prior)) continue;
+    try {
     let firstProgressed = null;
     if (prior[p.id]) {
       const h = (await spend(`/players/${p.id}/experiences/history`)).sort((a, b) => a.date - b.date);
@@ -197,8 +200,10 @@ async function firstTeam(players, clubs, state) {
       for (const e of items) {
         any = true;
         const t = await clubType(e.data && e.data.club, clubs);
-        if (t === 'DEVELOPMENT_CENTER') continue;
-        if (e.date < S0) { returning = true; break; }
+        if (NON_TEAM_TYPES.has(t)) continue;
+        const sS = e.data && e.data.startSeason;
+        const earlier = seasonNum != null && sS != null ? sS < seasonNum : e.date < S0;
+        if (earlier) { returning = true; break; }
         joined = joined == null ? e.date : Math.min(joined, e.date);
       }
       if (returning || items.length < 25) break;
@@ -208,6 +213,7 @@ async function firstTeam(players, clubs, state) {
       ? { s: 'R', why: 'had a team contract before this season' }
       : { s: 'N', joined, firstProgressed, why: any ? 'first team contract this season' : 'no earlier contract found' };
     checked++;
+    } catch (e) { if (e.blocked) { wr('state/firstteam.json', ft); throw e; } console.warn(`  player ${p.id}: ${e.message}`); }
   }
   // Players confirmed new with no first progression yet get it from history once (cheap: only joiners).
   for (const [id, v] of Object.entries(V)) {
@@ -246,7 +252,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
 
   const rows = [];
   for (const p of players.values()) {
-    if (!isTeam(p, clubs)) continue;
+    if (!isTeam(p)) continue;
     const best = M.bestPosition(p.positions, p);
     const fwdYears = FV.retireBucket(p.retirementYears);
     const fv = fvData ? FV.lookup(fvData.table, { ovr: best.ovr, age: p.age, pos: M.pooled(best.pos), fwdYears }) : null;
@@ -277,9 +283,9 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
     ['Days tracked', days.join(', ') || 'none yet'],
     ['Daily columns', 'Each day = previous evening match + that morning\'s training (export builds daily ~09:00 UTC). "–" = not in a team that day.'],
     ['Total Change', 'Sum of the six attribute changes (PAC+SHO+PAS+DRI+DEF+PHY) only — OVR change is shown separately and is not added in.'],
-    ['Rows', 'Players in a team (Development Center excluded). All Players tab: unlisted players are hidden rows by default — unhide all rows to see everyone. First-Team Joiners tab shows everyone.'],
+    ['Rows', 'Players in a league team (clubs with a division; Arena and Development Center clubs excluded). All Players tab: unlisted players are hidden rows by default — unhide all rows to see everyone. First-Team Joiners tab shows everyone.'],
     ['Fair Value', fvData ? `From sales report ${fvData.meta.from} to ${fvData.meta.to} (stats at sale, recency weighted). Retiring players valued by years left, not age.` : 'No sales report yet — run the Sales Report workflow first.'],
-    ['First-team joiners', `In a real team for the first time this season (no earlier non-DC team contract, no team progression before season start). ${ft.remaining ? ft.remaining + ' players still waiting to be checked (next run).' : 'All candidates checked.'}`],
+    ['First-team joiners', ft.apiBlocked ? 'NOT UPDATED this run: the MFL API blocked the request (token needed). Tab shows joiners confirmed so far.' : `In a real league team for the first time this season (no earlier league contract, no team progression before season start). ${ft.remaining ? ft.remaining + ' players still waiting to be checked (next run).' : 'All candidates checked.'}`],
   ].forEach(r => notes.addRow(r).commit());
   notes.commit();
 

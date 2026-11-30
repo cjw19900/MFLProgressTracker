@@ -42,8 +42,10 @@ async function api(pathAndQuery, { raw = false } = {}) {
     }
     if (!res.ok) {
       const body = await res.text().catch(() => '');
-      const err = new Error(`HTTP ${res.status} on ${url}: ${body.slice(0, 200)}`);
+      const blocked = res.status === 403 && /<!DOCTYPE html|<html/i.test(body);
+      const err = new Error(blocked ? `Blocked by MFL (HTTP 403 block page) on ${url}` : `HTTP ${res.status} on ${url}: ${body.slice(0, 200)}`);
       err.status = res.status;
+      err.blocked = blocked;
       throw err;
     }
     return raw ? res : res.json();
