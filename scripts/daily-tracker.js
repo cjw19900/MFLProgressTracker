@@ -34,7 +34,9 @@ async function main() {
     .sort((a, b) => a.generatedAt - b.generatedAt);
   const fresh = builds.filter(b => !st || b.generatedAt > st.lastGeneratedAt);
   console.log(`Manifest: season ${manifest.season}, ${builds.length} builds available, ${fresh.length} new.`);
-  if (!fresh.length) { console.log('Nothing new to process.'); return; }
+  const force = process.env.FORCE_REBUILD === '1' || fs.existsSync(path.join(OUT, 'imports', 'firstteam_verdicts.json'));
+  if (!fresh.length && !(st && force)) { console.log('Nothing new to process.'); return; }
+  if (!fresh.length) console.log('No new export build — rebuilding the workbook from the latest build (import or forced rebuild).');
 
   let state = st;
   let prev = st ? rd('state/prev.json', {}) : null;
@@ -83,6 +85,10 @@ async function main() {
   wr('state/clubs.json', clubs);
   wr('state/tracker.json', state);
 
+  if (!latest) {
+    const b = builds.find(x => x.generatedAt === state.lastGeneratedAt) || builds[builds.length - 1];
+    latest = { build: b, players: await M.downloadExport(b.url) };
+  }
   const { players } = latest;
   let ft;
   try {
@@ -129,23 +135,20 @@ async function firstTeam(players, clubs, state) {
   let budget = MAX_CHECK_CALLS;
   const spend = async q => { budget--; return M.api(q); };
 
-  // Season start = most recent rollover = latest NEW_AGE date (every player ages at the rollover).
-  if (process.env.SEASON_START) state.seasonStart = isNaN(process.env.SEASON_START) ? Date.parse(process.env.SEASON_START) : Number(process.env.SEASON_START);
-  const inTeam = [...players.values()].filter(p => isTeam(p));
-  if (!state.seasonStart) {
-    const dates = [];
-    for (const p of inTeam.slice(0, 5)) {
-      const h = await spend(`/players/${p.id}/experiences/history`);
-      const na = h.filter(e => e.reasonType === 'NEW_AGE').map(e => e.date);
-      if (na.length) dates.push(Math.max(...na));
+  // Import verdicts produced outside GitHub (e.g. a browser run while the API blocks this runner).
+  const impFile = path.join(OUT, 'imports', 'firstteam_verdicts.json');
+  if (fs.existsSync(impFile)) {
+    const imp = JSON.parse(fs.readFileSync(impFile, 'utf8'));
+    if (imp.season === state.season) {
+      Object.assign(V, imp.verdicts || {});
+      if (imp.seasonStart && !state.seasonStart) state.seasonStart = imp.seasonStart;
+      console.log(`Imported ${Object.keys(imp.verdicts || {}).length} first-team verdicts (${imp.source || 'external'}).`);
     }
-    dates.sort((a, b) => a - b);
-    state.seasonStart = dates[dates.length >> 1] || null;
-    console.log(`Season start (derived from latest age-up): ${state.seasonStart ? new Date(state.seasonStart).toISOString() : 'unknown'}`);
+    fs.unlinkSync(impFile);
+    wr('state/firstteam.json', ft);
   }
-  const S0 = state.seasonStart;
-  if (!S0) { console.warn('No season start — skipping first-team checks.'); return ft; }
 
+  const inTeam = [...players.values()].filter(p => isTeam(p));
   // Contract seasons vs export season: log distribution so numbering can be confirmed.
   const dist = {};
   for (const p of inTeam) dist[p.startSeason] = (dist[p.startSeason] || 0) + 1;
@@ -162,6 +165,25 @@ async function firstTeam(players, clubs, state) {
   state.contractSeason = seasonNum;
   let cands = inTeam.filter(p => !V[p.id]);
   if (seasonNum != null) cands = cands.filter(p => p.startSeason == null || p.startSeason >= seasonNum);
+  // Candidate list for an external (browser) run — written before any API call so it exists even when blocked.
+  wr('state/ft_candidates.json', { season: state.season, contractSeason: seasonNum, seasonStart: state.seasonStart || null,
+    ids: cands.map(p => p.id), joinersNeedingFirstProgress: Object.entries(V).filter(([, v]) => v.s === 'N' && !v.firstProgressed && !v.fpChecked).map(([id]) => Number(id)) });
+
+  // Season start = most recent rollover = latest NEW_AGE date (every player ages at the rollover).
+  if (process.env.SEASON_START) state.seasonStart = isNaN(process.env.SEASON_START) ? Date.parse(process.env.SEASON_START) : Number(process.env.SEASON_START);
+  if (!state.seasonStart) {
+    const dates = [];
+    for (const p of inTeam.slice(0, 5)) {
+      const h = await spend(`/players/${p.id}/experiences/history`);
+      const na = h.filter(e => e.reasonType === 'NEW_AGE').map(e => e.date);
+      if (na.length) dates.push(Math.max(...na));
+    }
+    dates.sort((a, b) => a - b);
+    state.seasonStart = dates[dates.length >> 1] || null;
+    console.log(`Season start (derived from latest age-up): ${state.seasonStart ? new Date(state.seasonStart).toISOString() : 'unknown'}`);
+  }
+  const S0 = state.seasonStart;
+  if (!S0) { console.warn('No season start — skipping first-team checks.'); return ft; }
   console.log(`First-team candidates to check: ${cands.length.toLocaleString()} (budget ${budget} calls)`);
 
   // Stage 1: batched progressions ALL vs CURRENT_SEASON.
