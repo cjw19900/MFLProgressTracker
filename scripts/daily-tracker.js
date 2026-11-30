@@ -335,6 +335,9 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
   writeTab('All Players', rows, false);
   writeTab('First-Team Joiners', rows.filter(r => r.joiner), true);
   await wb.commit();
+  // Fixed-name copy so there's one link that always opens the latest workbook.
+  fs.mkdirSync(path.join(OUT, 'latest'), { recursive: true });
+  fs.copyFileSync(file, path.join(OUT, 'latest', 'tracker_latest.xlsx'));
   console.log(`Wrote ${file}: ${rows.length.toLocaleString()} players, ${rows.filter(r => r.joiner).length} first-team joiners.`);
 }
 

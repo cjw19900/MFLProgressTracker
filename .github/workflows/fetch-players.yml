@@ -1,8 +1,8 @@
 name: Daily MFL Player Fetch
 
+# Retired 30 Nov 2026: replaced by daily-tracker.yml (public API, no browser token). Schedule removed;
+# can still be run by hand from the Actions tab if ever needed.
 on:
-  schedule:
-    - cron: '28 8 * * *'
   workflow_dispatch:
 
 permissions:
