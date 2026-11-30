@@ -108,10 +108,12 @@ async function main() {
   }
 
   // 4) Fair value table.
-  const table = FV.buildTable(rebuilt, now);
+  const filt = FV.filterSales(rebuilt);
+  console.log(`Filtered non-market sales: ${JSON.stringify(filt.dropped)}`);
+  const table = FV.buildTable(filt.kept, now);
   const meta = {
     generatedAt: new Date().toISOString(), days: DAYS, from: day(cutoff), to: day(now),
-    sales: sales.length, used: rebuilt.length, skipped, incomplete,
+    sales: sales.length, used: filt.kept.length, droppedNonMarket: filt.dropped, filterRules: filt.rules, skipped, incomplete,
     halfLifeNormal: FV.HALF_LIFE_NORMAL, halfLifeRetiring: FV.HALF_LIFE_RETIRING, apiCalls: M.callCount(),
   };
   fs.writeFileSync(path.join(OUT, 'reports', 'fair_value.json'), JSON.stringify({ meta, table }));
@@ -122,6 +124,7 @@ async function main() {
 }
 
 async function writeXlsx(rebuilt, table, meta) {
+  module.exports.lastMeta = meta;
   const wb = new ExcelJS.Workbook();
   const hdr = ws => { ws.getRow(1).font = { bold: true }; ws.views = [{ state: 'frozen', ySplit: 1 }]; ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: ws.columnCount } }; };
 
@@ -135,6 +138,7 @@ async function writeXlsx(rebuilt, table, meta) {
     ['Normal players', `Group overall | age | position (min 5 sales), fallback overall | age (min 10). Weighted median, half-life ${meta.halfLifeNormal} days.`],
     ['Retiring players', `Age ignored. Group overall | R(years forward) | position (min 5), fallback overall | R (min 10). Half-life ${meta.halfLifeRetiring} days. Game value shifted one season: raw 3 -> R2, raw 2 -> R1, raw 1 excluded.`],
     ['Retirement at sale', 'Active players: current retirement years + seasons since the sale (NEW_AGE entries after it); above 3 = was not retiring then. Retired players: seasons since sale + 1 (assumes no age-up at the retirement rollover) — spot-check these.'],
+    ['Non-market sales', `Removed before valuing: sales at or below $${meta.filterRules.MIN_PRICE} (wallet transfers) and sales under ${meta.filterRules.REL_FLOOR * 100}% of their overall/age (or overall/years-left) group's median when that group has 10+ sales. Removed: ${JSON.stringify(meta.droppedNonMarket)}.`],
     ['Unreliable flag', 'Fewer than 5 sales, or fewer than 15 sales with a max/min price spread of 100x or more.'],
     ['Weights', 'A sale\'s weight halves every half-life (normal: 90 days -> 120-day-old sale ≈ 40%).'],
     ['API calls', String(meta.apiCalls)],
@@ -188,4 +192,5 @@ async function writeXlsx(rebuilt, table, meta) {
   console.log(`Wrote ${file}`);
 }
 
-main().catch(e => { console.error(e); process.exit(1); });
+if (require.main === module) main().catch(e => { console.error(e); process.exit(1); });
+module.exports = { writeXlsx };

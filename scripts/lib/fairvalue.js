@@ -30,6 +30,19 @@ function keysFor({ ovr, age, pos, fwdYears }) {
   return [`${ovr}|${age}|${pos}`, `${ovr}|${age}`];
 }
 
+// Drop sales that aren't real market prices: anything at or below MIN_PRICE (wallet-to-wallet transfers at $0.01),
+// and anything below REL_FLOOR x the plain median of its broad group (ovr|age or ovr|Rn) when that group has 10+ sales.
+const MIN_PRICE = Number(process.env.FV_MIN_PRICE || 0.05);
+const REL_FLOOR = Number(process.env.FV_REL_FLOOR || 0.25);
+function filterSales(sales) {
+  const stage1 = sales.filter(s => s.price > MIN_PRICE);
+  const broad = new Map();
+  for (const s of stage1) { const k = keysFor(s)[1]; if (!broad.has(k)) broad.set(k, []); broad.get(k).push(s.price); }
+  const med = new Map([...broad].map(([k, ps]) => [k, ps.length >= 10 ? plainMedian(ps) : null]));
+  const kept = stage1.filter(s => { const m = med.get(keysFor(s)[1]); return m == null || s.price >= REL_FLOOR * m; });
+  return { kept, dropped: { atOrBelowMin: sales.length - stage1.length, belowRelFloor: stage1.length - kept.length }, rules: { MIN_PRICE, REL_FLOOR } };
+}
+
 function buildTable(sales, nowMs) {
   const groups = new Map();
   for (const s of sales) {
@@ -72,4 +85,4 @@ function lookup(table, player) {
 
 const round2 = x => (x == null ? null : Math.round(x * 100) / 100);
 
-module.exports = { buildTable, lookup, retireBucket, keysFor, weightedMedian, HALF_LIFE_NORMAL, HALF_LIFE_RETIRING };
+module.exports = { filterSales, buildTable, lookup, retireBucket, keysFor, weightedMedian, HALF_LIFE_NORMAL, HALF_LIFE_RETIRING };

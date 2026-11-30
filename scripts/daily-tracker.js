@@ -186,7 +186,7 @@ async function firstTeam(players, clubs, state) {
   const prior = {};
   for (let i = 0; i < cands.length && budget > 2; i += 1000) {
     const ids = cands.slice(i, i + 1000).map(p => p.id);
-    const q = ids.map(id => `playersIds=${id}`).join('&');
+    const q = `playersIds=${ids.join(',')}`; // comma list: repeated playersIds= params are blocked by MFL's firewall
     const all = await spend(`/players/progressions?${q}&interval=ALL`);
     const cs = await spend(`/players/progressions?${q}&interval=CURRENT_SEASON`);
     for (const id of ids) {
