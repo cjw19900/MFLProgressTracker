@@ -28,10 +28,12 @@ const { writeXlsx } = require('./sales-report');
   }
   const filt = FV.filterSales(rebuilt);
   const table = FV.buildTable(filt.kept, now);
+  const mono = FV.enforceAgeMonotonic(table);
+  console.log(`Age-monotonic fit: ${JSON.stringify(mono)}`);
   const meta = {
     generatedAt: new Date(now).toISOString(), source: 'browser run (stats at sale = current stats minus progression since the sale)',
     days: 120, from: src.meta.from, to: src.meta.to, sales: src.rows.length, used: filt.kept.length,
-    droppedNonMarket: filt.dropped, filterRules: filt.rules, skipped: { noHistory: 0, noStats }, incomplete: false,
+    droppedNonMarket: filt.dropped, filterRules: filt.rules, ageMonotonic: mono, skipped: { noHistory: 0, noStats }, incomplete: false,
     halfLifeNormal: FV.HALF_LIFE_NORMAL, halfLifeRetiring: FV.HALF_LIFE_RETIRING, apiCalls: src.meta.calls,
   };
   fs.mkdirSync(path.join(outDir, 'reports'), { recursive: true });

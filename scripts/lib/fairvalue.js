@@ -73,16 +73,86 @@ function buildTable(sales, nowMs) {
   return table;
 }
 
+// ---------- Age monotonicity ----------
+// Value must never rise with age at the same overall + position (and never fall with more years left for retiring
+// players). Weighted isotonic regression (pool adjacent violators) on log prices, weighted by sale count, so groups
+// with many sales barely move and thin ones give way. Applied to the broad (ovr|age) series first, then to each
+// position's effective series (its own group where usable, else the age-adjusted broad value), so the two levels
+// can't contradict each other. Raw values are kept as rawFairValue.
+function paNonIncreasing(pts) { // pts: [{v, w}] in order; returns fitted values (non-increasing)
+  const blocks = [];
+  for (const p of pts) {
+    blocks.push({ sum: Math.log(Math.max(p.v, 0.01)) * p.w, w: p.w, n: 1 });
+    while (blocks.length > 1) {
+      const b = blocks[blocks.length - 1], a = blocks[blocks.length - 2];
+      if (a.sum / a.w >= b.sum / b.w) break;
+      a.sum += b.sum; a.w += b.w; a.n += b.n; blocks.pop();
+    }
+  }
+  const out = [];
+  for (const b of blocks) for (let i = 0; i < b.n; i++) out.push(Math.round(Math.exp(b.sum / b.w) * 100) / 100);
+  return out;
+}
+
+function enforceAgeMonotonic(table) {
+  const usable = k => table[k] && table[k].usable;
+  const setFV = (k, v) => { const g = table[k]; if (g.rawFairValue == null) g.rawFairValue = g.fairValue; if (Math.abs(v - g.fairValue) > 0.004) g.ageAdjusted = true; g.fairValue = v; };
+  // order key: ages ascending for normal; years left descending (R2 then R1) for retiring
+  const series = new Map(); // `${ovr}|${kind}` -> Set(order values)
+  const positions = new Set();
+  for (const k of Object.keys(table)) {
+    if (!usable(k)) continue;
+    const [o, b, pos] = k.split('|');
+    const kind = b.startsWith('R') ? 'R' : 'A';
+    if (pos) positions.add(pos);
+    const id = `${o}|${kind}`;
+    if (!series.has(id)) series.set(id, new Set());
+    series.get(id).add(b);
+  }
+  const ord = (kind, list) => [...list].sort((x, y) => kind === 'A' ? Number(x) - Number(y) : Number(y.slice(1)) - Number(x.slice(1)));
+  let adjustedBroad = 0, adjustedPos = 0, derived = 0;
+  for (const [id, set] of series) {
+    const [o, kind] = id.split('|');
+    const steps = ord(kind, set);
+    // 1) broad series
+    const bk = steps.map(b => `${o}|${b}`).filter(usable);
+    const fitB = paNonIncreasing(bk.map(k => ({ v: table[k].fairValue, w: table[k].n })));
+    bk.forEach((k, i) => { setFV(k, fitB[i]); if (table[k].ageAdjusted) adjustedBroad++; });
+    // 2) each position's effective series
+    for (const pos of positions) {
+      const pts = steps.map(b => {
+        const pk = `${o}|${b}|${pos}`, bkk = `${o}|${b}`;
+        if (usable(pk)) return { b, k: pk, v: table[pk].fairValue, w: table[pk].n, own: true };
+        if (usable(bkk)) return { b, k: pk, v: table[bkk].fairValue, w: table[bkk].n, own: false, from: bkk };
+        return null;
+      }).filter(Boolean);
+      if (!pts.some(p => p.own) || pts.length < 2) continue;
+      const fit = paNonIncreasing(pts);
+      pts.forEach((p, i) => {
+        if (p.own) { setFV(p.k, fit[i]); if (table[p.k].ageAdjusted) adjustedPos++; }
+        else if (Math.abs(fit[i] - p.v) > 0.004) {
+          // fallback value would break the curve for this position: store a position-level derived value
+          const src = table[p.from];
+          table[p.k] = { n: src.n, fairValue: fit[i], rawFairValue: src.fairValue, median: src.median, min: src.min, max: src.max,
+            latest: src.latest, usable: true, unreliable: src.unreliable, derivedFromBroad: true, ageAdjusted: true };
+          derived++;
+        }
+      });
+    }
+  }
+  return { adjustedBroad, adjustedPos, derived };
+}
+
 // Lookup with fallback; returns {fairValue, basis, n, unreliable} or null.
 function lookup(table, player) {
   const [posKey, broadKey] = keysFor(player);
   for (const [k, basis] of [[posKey, 'position'], [broadKey, 'broad']]) {
     const g = table[k];
-    if (g && g.usable) return { fairValue: g.fairValue, basis, n: g.n, unreliable: g.unreliable };
+    if (g && g.usable) return { fairValue: g.fairValue, basis: g.derivedFromBroad ? 'broad' : basis, n: g.n, unreliable: g.unreliable, ageAdjusted: !!g.ageAdjusted };
   }
   return null;
 }
 
 const round2 = x => (x == null ? null : Math.round(x * 100) / 100);
 
-module.exports = { filterSales, buildTable, lookup, retireBucket, keysFor, weightedMedian, HALF_LIFE_NORMAL, HALF_LIFE_RETIRING };
+module.exports = { filterSales, enforceAgeMonotonic, buildTable, lookup, retireBucket, keysFor, weightedMedian, HALF_LIFE_NORMAL, HALF_LIFE_RETIRING };

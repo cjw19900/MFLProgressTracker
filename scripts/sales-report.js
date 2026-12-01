@@ -111,9 +111,11 @@ async function main() {
   const filt = FV.filterSales(rebuilt);
   console.log(`Filtered non-market sales: ${JSON.stringify(filt.dropped)}`);
   const table = FV.buildTable(filt.kept, now);
+  const mono = FV.enforceAgeMonotonic(table);
+  console.log(`Age-monotonic fit: ${JSON.stringify(mono)}`);
   const meta = {
     generatedAt: new Date().toISOString(), days: DAYS, from: day(cutoff), to: day(now),
-    sales: sales.length, used: filt.kept.length, droppedNonMarket: filt.dropped, filterRules: filt.rules, skipped, incomplete,
+    sales: sales.length, used: filt.kept.length, droppedNonMarket: filt.dropped, filterRules: filt.rules, ageMonotonic: mono, skipped, incomplete,
     halfLifeNormal: FV.HALF_LIFE_NORMAL, halfLifeRetiring: FV.HALF_LIFE_RETIRING, apiCalls: M.callCount(),
   };
   fs.writeFileSync(path.join(OUT, 'reports', 'fair_value.json'), JSON.stringify({ meta, table }));
@@ -139,6 +141,7 @@ async function writeXlsx(rebuilt, table, meta) {
     ['Retiring players', `Age ignored. Group overall | R(years forward) | position (min 5), fallback overall | R (min 10). Half-life ${meta.halfLifeRetiring} days. Game value shifted one season: raw 3 -> R2, raw 2 -> R1, raw 1 excluded.`],
     ['Retirement at sale', 'Active players: current retirement years + seasons since the sale (NEW_AGE entries after it); above 3 = was not retiring then. Retired players: seasons since sale + 1 (assumes no age-up at the retirement rollover) — spot-check these.'],
     ['Non-market sales', `Removed before valuing: sales at or below $${meta.filterRules.MIN_PRICE} (wallet transfers) and sales under ${meta.filterRules.REL_FLOOR * 100}% of their overall/age (or overall/years-left) group's median when that group has 10+ sales. Removed: ${JSON.stringify(meta.droppedNonMarket)}.`],
+    ['Age smoothing', `Value never rises with age at the same overall + position, and never falls with more years left for retiring players. Out-of-order groups are pooled (weighted by sale count, on log prices) so well-traded groups barely move. ${JSON.stringify(meta.ageMonotonic || {})}`],
     ['Unreliable flag', 'Fewer than 5 sales, or fewer than 15 sales with a max/min price spread of 100x or more.'],
     ['Weights', 'A sale\'s weight halves every half-life (normal: 180 days -> 120-day-old sale ≈ 63%; retiring: 120 days -> ≈ 50%).'],
     ['API calls', String(meta.apiCalls)],
@@ -151,7 +154,8 @@ async function writeXlsx(rebuilt, table, meta) {
       { header: 'Overall', key: 'ovr', width: 9 },
       { header: retiring ? 'Years left (fwd)' : 'Age', key: 'b', width: 15 },
       { header: 'Position', key: 'pos', width: 11 },
-      { header: 'Fair Value (weighted)', key: 'fv', width: 20, style: { numFmt: '$#,##0.00' } },
+      { header: 'Fair Value', key: 'fv', width: 12, style: { numFmt: '$#,##0.00' } },
+      { header: 'Before age smoothing', key: 'raw', width: 20, style: { numFmt: '$#,##0.00' } },
       { header: 'Plain median', key: 'med', width: 13, style: { numFmt: '$#,##0.00' } },
       { header: 'Sales', key: 'n', width: 8 },
       { header: 'Min', key: 'min', width: 10, style: { numFmt: '$#,##0.00' } },
@@ -159,10 +163,12 @@ async function writeXlsx(rebuilt, table, meta) {
       { header: 'Latest sale', key: 'latest', width: 12 },
       { header: 'Usable', key: 'usable', width: 8 },
       { header: 'Unreliable', key: 'unrel', width: 10 },
+      { header: retiring ? 'Smoothed (years left)' : 'Smoothed (age)', key: 'adj', width: 16 },
+      { header: 'From any-position group', key: 'der', width: 22 },
     ];
     const rows = Object.entries(table)
       .filter(([k]) => (k.split('|')[1].startsWith('R')) === retiring)
-      .map(([k, g]) => { const [o, b, p] = k.split('|'); return { ovr: +o, b: retiring ? +b.slice(1) : +b, pos: p || '(all)', fv: g.fairValue, med: g.median, n: g.n, min: g.min, max: g.max, latest: day(g.latest), usable: g.usable ? 'Y' : '', unrel: g.unreliable ? 'Y' : '' }; })
+      .map(([k, g]) => { const [o, b, p] = k.split('|'); return { ovr: +o, b: retiring ? +b.slice(1) : +b, pos: p || '(all)', fv: g.fairValue, raw: g.rawFairValue ?? g.fairValue, adj: g.ageAdjusted ? 'Y' : '', der: g.derivedFromBroad ? 'Y' : '', med: g.median, n: g.n, min: g.min, max: g.max, latest: day(g.latest), usable: g.usable ? 'Y' : '', unrel: g.unreliable ? 'Y' : '' }; })
       .sort((a, b) => b.ovr - a.ovr || a.b - b.b || a.pos.localeCompare(b.pos));
     rows.forEach(r => ws.addRow(r));
     hdr(ws);
