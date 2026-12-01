@@ -78,6 +78,9 @@ async function main() {
     state.lastGeneratedAt = b.generatedAt;
     prev = snap;
     console.log(`  ${date}: ${rostered.length.toLocaleString()} in teams, ${Object.keys(changes).length.toLocaleString()} changed`);
+    const sch = scheduleFor(state.season);
+    if (sch && sch[date] && sch[date].training && Object.keys(changes).length < 200)
+      console.warn(`  WARNING: ${date} is a scheduled training day but only ${Object.keys(changes).length} players changed — MFL may build its file before training; check the column labels.`);
   }
 
   wr('state/prev.json', prev);
@@ -247,11 +250,33 @@ async function firstTeam(players, clubs, state) {
 }
 
 // ---------- Workbook ----------
+// Season schedule (config/schedule-S<n>.json): a column dated D holds the previous evening's matches (D-1) plus
+// that morning's training (D), because MFL builds the daily file at ~09:00 UTC.
+function scheduleFor(season) {
+  const f = path.join(__dirname, '..', 'config', `schedule-S${season}.json`);
+  return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')).days : null;
+}
+function dayLabel(sched, date) {
+  if (!sched) return null;
+  const prev = new Date(Date.parse(date + 'T12:00:00Z') - 86400000).toISOString().slice(0, 10);
+  const parts = [...((sched[prev] && sched[prev].matches) || [])];
+  if (sched[date] && sched[date].training) parts.push('training');
+  return parts.length ? parts.join(' + ') : '';
+}
+const fmtDay = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
 async function writeWorkbook(players, clubs, state, baseline, ft) {
   const fvFile = process.env.FV_FILE || path.join(OUT, 'reports', 'fair_value.json');
   const fvData = fs.existsSync(fvFile) ? JSON.parse(fs.readFileSync(fvFile, 'utf8')) : null;
-  const days = state.days.slice().sort();
-  const dayFiles = days.map(d => rd(`seasons/S${state.season}/days/${d}.json`, { changes: {}, rostered: [] }));
+  const sched = scheduleFor(state.season);
+  const allDays = state.days.slice().sort();
+  const allFiles = allDays.map(d => rd(`seasons/S${state.season}/days/${d}.json`, { changes: {}, rostered: [] }));
+  // Days with no progression (registrations, reward day, off days) get no column. Their (zero) change still counts in totals.
+  const keep = allDays.map((d, i) => sched ? dayLabel(sched, d) !== '' : Object.keys(allFiles[i].changes).length > 0);
+  const days = allDays.filter((d, i) => keep[i]);
+  const dayFiles = allFiles.filter((f, i) => keep[i]);
+  const hiddenDays = allDays.filter((d, i) => !keep[i]);
+  const labels = days.map(d => dayLabel(sched, d));
   const rosterSets = dayFiles.map(f => new Set(f.rostered));
   const V = ft.verdicts;
 
@@ -296,7 +321,8 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
   [
     ['Season', `${state.season} (season start ${state.seasonStart ? new Date(state.seasonStart).toISOString().slice(0, 16) : 'unknown'}; baseline build ${new Date(state.baselineGeneratedAt).toISOString().slice(0, 16)})`],
     ['Days tracked', days.join(', ') || 'none yet'],
-    ['Daily columns', 'Each day = previous evening match + that morning\'s training (export builds daily ~09:00 UTC). "–" = not in a team that day.'],
+    ['Daily columns', `Each column dated D = matches on the evening of D-1 + training on the morning of D (MFL builds its file ~09:00 UTC). Labels come from the season schedule${sched ? '' : ' (none loaded for this season)'}. Cup and playoff matches only apply to clubs still in them. "–" = not in a team that day.`],
+    ['Days without a column', hiddenDays.length ? `${hiddenDays.join(', ')} (no training or match — e.g. registrations, reward day).` : 'none'],
     ['Total Change', 'Sum of the six attribute changes (PAC+SHO+PAS+DRI+DEF+PHY) only — OVR change is shown separately and is not added in.'],
     ['Rows', 'Players in a league team (clubs with a division; Arena and Development Center clubs excluded). All Players tab: unlisted players are hidden rows by default — unhide all rows to see everyone. First-Team Joiners tab shows everyone.'],
     ['Fair Value', fvData ? `From sales report ${fvData.meta.from} to ${fvData.meta.to} (stats at sale, recency weighted). Retiring players valued by years left, not age.` : 'No sales report yet — run the Sales Report workflow first.'],
@@ -318,8 +344,9 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
       const span = days.slice(w * 7, w * 7 + 7).map((d, j) => w * 7 + j);
       for (const i of span) {
         plan.push({ type: 'day', i, k: 0 }); plan.push({ type: 'day', i, k: 1 });
-        cols.push({ header: `${days[i].slice(5)} OVR Δ`, width: 10, outlineLevel: w > 0 ? 1 : 0, hidden: w > 0 });
-        cols.push({ header: `${days[i].slice(5)} Change`, width: 10, outlineLevel: w > 0 ? 1 : 0, hidden: w > 0 });
+        const tag = labels[i] ? ` · ${labels[i]}` : '';
+        cols.push({ header: `${fmtDay(days[i])}${tag} · OVR Δ`, width: 14, outlineLevel: w > 0 ? 1 : 0, hidden: w > 0 });
+        cols.push({ header: `${fmtDay(days[i])}${tag} · Change`, width: 14, outlineLevel: w > 0 ? 1 : 0, hidden: w > 0 });
       }
       plan.push({ type: 'week', span, k: 0 }); plan.push({ type: 'week', span, k: 1 });
       cols.push({ header: `Week ${w + 1} OVR Δ`, width: 12 }); cols.push({ header: `Week ${w + 1} Change`, width: 13 });
@@ -327,7 +354,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
     const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', xSplit: 2, ySplit: 1 }], properties: { outlineProperties: { summaryRight: true } } });
     ws.columns = cols;
     ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } };
-    const hr = ws.getRow(1); hr.font = { bold: true }; hr.commit();
+    const hr = ws.getRow(1); hr.font = { bold: true }; hr.alignment = { wrapText: true, vertical: 'top' }; hr.height = 48; hr.commit();
     for (const r of list) {
       const p = r.p, v = r.v || {};
       const vals = [

@@ -1,0 +1,198 @@
+{
+ "season": 19,
+ "source": "MFL calendar screenshots from Chris, 1 Dec 2026",
+ "notes": "Rollover Mon 7 Dec; registrations from Tue 8 Dec (no training); first training Wed 16 Dec; midseason window 30 Dec - 2 Jan; reward day Thu 14 Jan; playoffs 15-17 Jan (playoff clubs only).",
+ "days": {
+  "2026-12-16": {
+   "training": true,
+   "matches": [
+    "MD1"
+   ]
+  },
+  "2026-12-17": {
+   "training": true,
+   "matches": [
+    "MD2"
+   ]
+  },
+  "2026-12-18": {
+   "training": true,
+   "matches": [
+    "MD3"
+   ]
+  },
+  "2026-12-19": {
+   "training": true,
+   "matches": [
+    "MD4"
+   ]
+  },
+  "2026-12-20": {
+   "training": true,
+   "matches": [
+    "MD5"
+   ]
+  },
+  "2026-12-21": {
+   "training": true,
+   "matches": [
+    "MD6",
+    "Cup RD1"
+   ]
+  },
+  "2026-12-22": {
+   "training": true,
+   "matches": [
+    "MD7"
+   ]
+  },
+  "2026-12-23": {
+   "training": true,
+   "matches": [
+    "MD8",
+    "Cup RD2"
+   ]
+  },
+  "2026-12-24": {
+   "training": true,
+   "matches": []
+  },
+  "2026-12-25": {
+   "training": true,
+   "matches": []
+  },
+  "2026-12-26": {
+   "training": true,
+   "matches": [
+    "MD9"
+   ]
+  },
+  "2026-12-27": {
+   "training": true,
+   "matches": [
+    "MD10",
+    "Cup RD3"
+   ]
+  },
+  "2026-12-28": {
+   "training": true,
+   "matches": [
+    "Cup RD4"
+   ]
+  },
+  "2026-12-29": {
+   "training": true,
+   "matches": [
+    "MD11",
+    "Cup RD5"
+   ]
+  },
+  "2026-12-30": {
+   "training": true,
+   "matches": []
+  },
+  "2026-12-31": {
+   "training": true,
+   "matches": []
+  },
+  "2027-01-01": {
+   "training": true,
+   "matches": [
+    "MD12"
+   ]
+  },
+  "2027-01-02": {
+   "training": true,
+   "matches": [
+    "MD13",
+    "Cup RD6"
+   ]
+  },
+  "2027-01-03": {
+   "training": true,
+   "matches": [
+    "Cup R16"
+   ]
+  },
+  "2027-01-04": {
+   "training": true,
+   "matches": [
+    "MD14"
+   ]
+  },
+  "2027-01-05": {
+   "training": true,
+   "matches": [
+    "MD15",
+    "Cup QF"
+   ]
+  },
+  "2027-01-06": {
+   "training": true,
+   "matches": [
+    "MD16"
+   ]
+  },
+  "2027-01-07": {
+   "training": true,
+   "matches": [
+    "MD17",
+    "Cup SF"
+   ]
+  },
+  "2027-01-08": {
+   "training": true,
+   "matches": [
+    "MD18"
+   ]
+  },
+  "2027-01-09": {
+   "training": true,
+   "matches": [
+    "MD19"
+   ]
+  },
+  "2027-01-10": {
+   "training": true,
+   "matches": [
+    "MD20"
+   ]
+  },
+  "2027-01-11": {
+   "training": true,
+   "matches": [
+    "MD21"
+   ]
+  },
+  "2027-01-12": {
+   "training": true,
+   "matches": [
+    "Cup Final"
+   ]
+  },
+  "2027-01-13": {
+   "training": true,
+   "matches": [
+    "MD22"
+   ]
+  },
+  "2027-01-15": {
+   "training": false,
+   "matches": [
+    "PO1 (playoff clubs)"
+   ]
+  },
+  "2027-01-16": {
+   "training": false,
+   "matches": [
+    "PO2 (playoff clubs)"
+   ]
+  },
+  "2027-01-17": {
+   "training": false,
+   "matches": [
+    "PO3 (playoff clubs)"
+   ]
+  }
+ }
+}
