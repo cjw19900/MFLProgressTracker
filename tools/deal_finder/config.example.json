@@ -1,0 +1,32 @@
+{
+  "discord_webhook_url": "PASTE_YOUR_DISCORD_WEBHOOK_URL_HERE",
+  "fair_value_url": "https://raw.githubusercontent.com/cjw19900/MFLProgressTracker/api-sales/reports/fair_value.json",
+  "fair_value_refresh_hours": 6,
+  "discount_curve": [
+    [
+      20,
+      0.45
+    ],
+    [
+      50,
+      0.4
+    ],
+    [
+      100,
+      0.37
+    ],
+    [
+      200,
+      0.33
+    ]
+  ],
+  "min_profit": 2.0,
+  "min_fair_value": 3.0,
+  "skip_thin_groups": true,
+  "poll_interval_seconds": 20,
+  "full_sweep_hours": 6,
+  "max_sweep_alerts": 25,
+  "heartbeat_minutes": 60,
+  "request_gap_seconds": 1.05,
+  "api_token": ""
+}
