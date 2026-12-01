@@ -140,7 +140,7 @@ async function writeXlsx(rebuilt, table, meta) {
     ['Retirement at sale', 'Active players: current retirement years + seasons since the sale (NEW_AGE entries after it); above 3 = was not retiring then. Retired players: seasons since sale + 1 (assumes no age-up at the retirement rollover) — spot-check these.'],
     ['Non-market sales', `Removed before valuing: sales at or below $${meta.filterRules.MIN_PRICE} (wallet transfers) and sales under ${meta.filterRules.REL_FLOOR * 100}% of their overall/age (or overall/years-left) group's median when that group has 10+ sales. Removed: ${JSON.stringify(meta.droppedNonMarket)}.`],
     ['Unreliable flag', 'Fewer than 5 sales, or fewer than 15 sales with a max/min price spread of 100x or more.'],
-    ['Weights', 'A sale\'s weight halves every half-life (normal: 90 days -> 120-day-old sale ≈ 40%).'],
+    ['Weights', 'A sale\'s weight halves every half-life (normal: 180 days -> 120-day-old sale ≈ 63%; retiring: 120 days -> ≈ 50%).'],
     ['API calls', String(meta.apiCalls)],
   ].forEach(r => notes.addRow(r));
   notes.getColumn(1).font = { bold: true };

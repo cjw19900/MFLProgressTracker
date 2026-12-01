@@ -1,8 +1,8 @@
 // Fair Value maths, shared by the sales report (builds the table) and the daily tracker (looks it up).
 'use strict';
 
-const HALF_LIFE_NORMAL = Number(process.env.HALF_LIFE_NORMAL || 90);   // days
-const HALF_LIFE_RETIRING = Number(process.env.HALF_LIFE_RETIRING || 50);
+const HALF_LIFE_NORMAL = Number(process.env.HALF_LIFE_NORMAL || 180);   // days
+const HALF_LIFE_RETIRING = Number(process.env.HALF_LIFE_RETIRING || 120);
 
 function weightedMedian(items) { // items: [{price, w}]
   const s = [...items].sort((a, b) => a.price - b.price);
