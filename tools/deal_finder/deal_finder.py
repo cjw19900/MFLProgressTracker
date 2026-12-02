@@ -446,11 +446,11 @@ def main():
 
     fvs = FairValues()
     fvs.refresh(force=True)
-    if DRY_RUN:
-        dry_run(fvs)
-        return
     if "--sweep-report" in sys.argv:
         sweep_report(fvs)
+        return
+    if DRY_RUN:
+        dry_run(fvs)
         return
 
     alerted = load_alerted()
