@@ -31,8 +31,8 @@ const { writeXlsx } = require('./sales-report');
   const mono = FV.enforceAgeMonotonic(table);
   console.log(`Age-monotonic fit: ${JSON.stringify(mono)}`);
   const meta = {
-    generatedAt: new Date(now).toISOString(), source: 'browser run (stats at sale = current stats minus progression since the sale)',
-    days: 120, from: src.meta.from, to: src.meta.to, sales: src.rows.length, used: filt.kept.length,
+    generatedAt: new Date(now).toISOString(), source: src.meta.method || 'browser run (stats at sale = current stats minus progression since the sale)',
+    days: Math.round((Date.parse(src.meta.to) - Date.parse(src.meta.from)) / 86400000), from: src.meta.from, to: src.meta.to, sales: src.rows.length, used: filt.kept.length,
     droppedNonMarket: filt.dropped, filterRules: filt.rules, ageMonotonic: mono, skipped: { noHistory: 0, noStats }, incomplete: false,
     halfLifeNormal: FV.HALF_LIFE_NORMAL, halfLifeRetiring: FV.HALF_LIFE_RETIRING, apiCalls: src.meta.calls,
   };

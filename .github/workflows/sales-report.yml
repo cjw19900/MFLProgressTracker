@@ -1,24 +1,25 @@
-name: Sales Report (one-off Fair Value)
+name: Fair Value refresh (weekly sales report)
 
-# Run from the Actions tab (Run workflow), or push a commit to api-pipeline whose message contains [run-sales].
+# Weekly: collects the last 120 days of player sales (stats at the time of sale), removes non-market sales,
+# builds the recency-weighted, age-smoothed Fair Value table and the sales report on the api-sales branch.
+# The daily tracker and the local deal finder pick it up automatically.
 on:
+  schedule:
+    - cron: '23 3 * * 1'   # Mondays 03:23 UTC
   workflow_dispatch:
     inputs:
       days:
         description: 'Days of sales history'
         default: '120'
-  push:
-    branches: [api-pipeline]
 
 permissions:
   contents: write
 
 jobs:
   sales-report:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[run-sales]')
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     concurrency: { group: api-sales, cancel-in-progress: false }
-    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v5
         with: { path: code }
@@ -30,22 +31,22 @@ jobs:
         with: { node-version: '24' }
       - run: npm ci --no-audit --no-fund
         working-directory: code
-      - name: Build sales report
-        run: mkdir -p api-data && node code/scripts/sales-report.js
+      - name: Collect sales (stats at time of sale)
+        run: mkdir -p api-data/imports && node code/scripts/collect-sales.js
         env:
-          OUT_DIR: ${{ github.workspace }}/api-data
           DAYS: ${{ github.event.inputs.days || '120' }}
-          TIME_BUDGET_MIN: '320'
+          OUT: ${{ github.workspace }}/api-data/imports/sales_rows_latest.json
           MFL_API_TOKEN: ${{ secrets.MFL_API_TOKEN }}
+      - name: Build Fair Value + report
+        run: rm -f api-data/reports/sales_report_*.xlsx && node code/scripts/build-fair-value.js api-data/imports/sales_rows_latest.json api-data
       - name: Upload report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: sales-report
           path: api-data/reports/
-      - name: Publish to api-data branch
-        if: always()
-        run: bash code/scripts/publish-api-data.sh api-sales "Sales report $(date -u +%Y-%m-%d)"
+      - name: Publish to api-sales branch
+        run: bash code/scripts/publish-api-data.sh api-sales "Fair Value refresh $(date -u +%Y-%m-%d)"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
