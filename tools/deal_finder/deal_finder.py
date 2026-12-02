@@ -15,6 +15,7 @@ Run:  python deal_finder.py            (normal)
       python deal_finder.py --dry-run  (check the latest listings and print would-be alerts; posts nothing)
 """
 
+import collections
 import json
 import math
 import sys
@@ -395,6 +396,7 @@ def sweep_report(fvs):
     """One pass over every listing: how far below Fair Value they get, and the nearest misses. Posts nothing."""
     log("SWEEP REPORT — scanning every available listing (about 10 minutes); nothing is posted to Discord.")
     before, rows, total = None, [], 0
+    skipped = collections.Counter()
     while True:
         page = http_get(API + LISTINGS_Q + (f"&beforeListingId={before}" if before else ""))
         if not isinstance(page, list) or not page:
@@ -404,6 +406,17 @@ def sweep_report(fvs):
             d = evaluate(item, fvs, detail=True)
             if d:
                 rows.append(d)
+            else:
+                mm = (item.get("player") or {}).get("metadata") or {}
+                vv = fvs.lookup(mm)
+                if not vv:
+                    skipped["no Fair Value group"] += 1
+                elif vv["fv"] < CFG["min_fair_value"]:
+                    skipped[f"Fair Value under ${CFG['min_fair_value']:g}"] += 1
+                elif vv["thin"] and CFG["skip_thin_groups"]:
+                    skipped["thin group (too few sales)"] += 1
+                else:
+                    skipped["no/zero asking price"] += 1
         before = page[-1].get("listingResourceId")
         if not before:
             break
@@ -413,6 +426,22 @@ def sweep_report(fvs):
     for lo, hi, name in bands:
         n = sum(1 for r in rows if lo <= r["disc"] < hi)
         print(f"  {name:16s} {n:7,}  ({n / max(1, len(rows)) * 100:.1f}%)")
+    print("\nListings with no usable Fair Value, by reason:")
+    for k, n in skipped.most_common():
+        print(f"  {k:32s} {n:7,}")
+    print("\nWhat-if: alerts this sweep would have produced if the curve were looser (minimum profit unchanged):")
+    for cut in (0, .05, .10, .15, .20):
+        hit = [r for r in rows if r["disc"] >= max(0.0, r["need"] - cut) and r["profit"] >= CFG["min_profit"]]
+        big = sum(1 for r in hit if r["profit"] >= 10)
+        print(f"  curve {cut * 100:.0f} points looser: {len(hit):4d} alerts ({big} with profit of $10+)")
+    loose = sorted((r for r in rows if r["disc"] >= max(0.0, r["need"] - .10) and r["profit"] >= CFG["min_profit"]),
+                   key=lambda r: -r["profit"])
+    print("\nBiggest-profit listings a curve 10 points looser would catch (up to 25):")
+    for r in loose[:25]:
+        m = r["meta"]
+        print(f"  {m.get('firstName', '')} {m.get('lastName', '')} · {r['best_pos']} {r['best_ovr']} · age {m.get('age')} · "
+              f"ask ${r['ask']:.2f} vs FV ${r['fv']:.2f} · {r['disc'] * 100:.0f}% below · profit ${r['profit']:.2f} · "
+              f"{r['n']} sales · retirement {m.get('retirementYears') or '-'}")
     print("\nNearest misses (closest to the alert rule, by discount minus discount needed):")
     rows.sort(key=lambda r: -(r["disc"] - r["need"]))
     for r in rows[:15]:
