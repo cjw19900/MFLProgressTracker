@@ -397,6 +397,8 @@ def sweep_report(fvs):
     log("SWEEP REPORT — scanning every available listing (about 10 minutes); nothing is posted to Discord.")
     before, rows, total = None, [], 0
     skipped = collections.Counter()
+    nogroup = collections.Counter()
+    nogroup_big = []
     while True:
         page = http_get(API + LISTINGS_Q + (f"&beforeListingId={before}" if before else ""))
         if not isinstance(page, list) or not page:
@@ -411,6 +413,17 @@ def sweep_report(fvs):
                 vv = fvs.lookup(mm)
                 if not vv:
                     skipped["no Fair Value group"] += 1
+                    try:
+                        ask_ = float(item.get("price") or 0)
+                    except (TypeError, ValueError):
+                        ask_ = 0.0
+                    ov = mm.get("overall") or 0
+                    nogroup["retiring" if mm.get("retirementYears") else "not retiring"] += 1
+                    nogroup[f"OVR {ov // 10 * 10}s"] += 1
+                    nogroup["ask " + ("under $3" if ask_ < 3 else "$3-10" if ask_ < 10 else "$10-30" if ask_ < 30
+                                      else "$30-100" if ask_ < 100 else "$100+")] += 1
+                    if ask_ >= 10:
+                        nogroup_big.append((ask_, mm))
                 elif vv["fv"] < CFG["min_fair_value"]:
                     skipped[f"Fair Value under ${CFG['min_fair_value']:g}"] += 1
                 elif vv["thin"] and CFG["skip_thin_groups"]:
@@ -429,6 +442,14 @@ def sweep_report(fvs):
     print("\nListings with no usable Fair Value, by reason:")
     for k, n in skipped.most_common():
         print(f"  {k:32s} {n:7,}")
+    print("\nBreakdown of the listings with no Fair Value group:")
+    for k in sorted(nogroup):
+        print(f"  {k:20s} {nogroup[k]:7,}")
+    nogroup_big.sort(key=lambda t: -t[0])
+    print("  Highest-priced listings with no Fair Value group (up to 20):")
+    for ask_, mm in nogroup_big[:20]:
+        print(f"    {mm.get('firstName', '')} {mm.get('lastName', '')} · {(mm.get('positions') or ['?'])[0]} "
+              f"OVR {mm.get('overall')} · age {mm.get('age')} · ask ${ask_:.2f} · retirement {mm.get('retirementYears') or '-'}")
     print("\nWhat-if: alerts this sweep would have produced if the curve were looser (minimum profit unchanged):")
     for cut in (0, .05, .10, .15, .20):
         hit = [r for r in rows if r["disc"] >= max(0.0, r["need"] - cut) and r["profit"] >= CFG["min_profit"]]
