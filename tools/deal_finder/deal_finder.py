@@ -65,7 +65,7 @@ def load_config():
 
 
 CFG = load_config()
-DRY_RUN = "--dry-run" in sys.argv
+DRY_RUN = "--dry-run" in sys.argv or "--sweep-report" in sys.argv
 
 # ─── HTTP ─────────────────────────────────────────────────────────────────────
 
@@ -228,8 +228,9 @@ def needed_discount(fv):
     return pts[-1][1]
 
 
-def evaluate(listing, fvs):
-    """Return an alert dict if this listing is a deal, else None."""
+def evaluate(listing, fvs, detail=False):
+    """Return an alert dict if this listing is a deal, else None. With detail=True, return the numbers for any
+    valued listing (used by the sweep report)."""
     p = listing.get("player") or {}
     m = p.get("metadata") or {}
     try:
@@ -246,6 +247,9 @@ def evaluate(listing, fvs):
     disc = 1 - ask / v["fv"]
     need = needed_discount(v["fv"])
     profit = v["fv"] - ask
+    if detail:
+        return {"listing": listing, "player": p, "meta": m, "ask": ask, "disc": disc, "need": need, "profit": profit,
+                "deal": disc >= need and profit >= CFG["min_profit"], **v}
     if disc >= need and profit >= CFG["min_profit"]:
         return {"listing": listing, "player": p, "meta": m, "ask": ask, "disc": disc, "need": need, "profit": profit, **v}
     return None
@@ -387,6 +391,37 @@ def log(msg):
     print(f"[{now()}] {msg}", flush=True)
 
 
+def sweep_report(fvs):
+    """One pass over every listing: how far below Fair Value they get, and the nearest misses. Posts nothing."""
+    log("SWEEP REPORT — scanning every available listing (about 10 minutes); nothing is posted to Discord.")
+    before, rows, total = None, [], 0
+    while True:
+        page = http_get(API + LISTINGS_Q + (f"&beforeListingId={before}" if before else ""))
+        if not isinstance(page, list) or not page:
+            break
+        for item in page:
+            total += 1
+            d = evaluate(item, fvs, detail=True)
+            if d:
+                rows.append(d)
+        before = page[-1].get("listingResourceId")
+        if not before:
+            break
+    print(f"\nListings: {total:,} · with a usable Fair Value: {len(rows):,}")
+    bands = [(-9, 0, "at or above FV"), (0, .1, "0-10% below"), (.1, .2, "10-20% below"), (.2, .3, "20-30% below"),
+             (.3, .4, "30-40% below"), (.4, .5, "40-50% below"), (.5, 9, "50%+ below")]
+    for lo, hi, name in bands:
+        n = sum(1 for r in rows if lo <= r["disc"] < hi)
+        print(f"  {name:16s} {n:7,}  ({n / max(1, len(rows)) * 100:.1f}%)")
+    print("\nNearest misses (closest to the alert rule, by discount minus discount needed):")
+    rows.sort(key=lambda r: -(r["disc"] - r["need"]))
+    for r in rows[:15]:
+        m = r["meta"]
+        why = "ALERT" if r["deal"] else ("profit < min" if r["disc"] >= r["need"] else f"needs {r['need'] * 100:.0f}%")
+        print(f"  {m.get('firstName', '')} {m.get('lastName', '')} · {r['best_pos']} {r['best_ovr']} · age {m.get('age')} · "
+              f"ask ${r['ask']:.2f} vs FV ${r['fv']:.2f} · {r['disc'] * 100:.0f}% below · {why} · {r['n']} sales{' (thin)' if r['thin'] else ''}")
+
+
 def dry_run(fvs):
     log("DRY RUN — checking the latest 200 listings; nothing is posted to Discord.")
     items = fetch_new(None, max_pages=4)
@@ -413,6 +448,9 @@ def main():
     fvs.refresh(force=True)
     if DRY_RUN:
         dry_run(fvs)
+        return
+    if "--sweep-report" in sys.argv:
+        sweep_report(fvs)
         return
 
     alerted = load_alerted()
