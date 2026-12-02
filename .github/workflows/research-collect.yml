@@ -1,0 +1,53 @@
+name: Progression research — Phase 1 collection
+
+# Collects historical progression data for a stratified sample of ~6,000 players (history, match stats,
+# contracts, observations). Resumable: each run continues where the last stopped; scheduled runs exit
+# immediately once the sample is complete.
+on:
+  schedule:
+    - cron: '41 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    concurrency: { group: api-research, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@v5
+        with: { path: code }
+      - name: Checkout api-research branch (if it exists)
+        uses: actions/checkout@v5
+        with: { ref: api-research, path: api-data }
+        continue-on-error: true
+      - name: Skip if complete
+        id: check
+        run: |
+          if [ -f api-data/research/progress.json ] && [ -f api-data/research/sample.json ] && \
+             node -e "const p=require('./api-data/research/progress.json'),s=require('./api-data/research/sample.json');process.exit(p.done>=s.players.length?0:1)"; then
+            echo "done=1" >> "$GITHUB_OUTPUT"; echo "Collection complete — nothing to do."
+          fi
+      - uses: actions/setup-node@v5
+        if: steps.check.outputs.done != '1'
+        with: { node-version: '24' }
+      - run: npm ci --no-audit --no-fund
+        if: steps.check.outputs.done != '1'
+        working-directory: code
+      - name: Collect
+        if: steps.check.outputs.done != '1'
+        run: mkdir -p api-data && node code/scripts/research-collect.js
+        env:
+          OUT_DIR: ${{ github.workspace }}/api-data
+          SAMPLE_SIZE: '6000'
+          TIME_BUDGET_MIN: '300'
+          MFL_RATE_MS: '1000'
+          MFL_API_TOKEN: ${{ secrets.MFL_API_TOKEN }}
+      - name: Publish to api-research branch
+        if: always() && steps.check.outputs.done != '1'
+        run: bash code/scripts/publish-api-data.sh api-research "Research collection $(date -u +%Y-%m-%d\ %H:%M)"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
