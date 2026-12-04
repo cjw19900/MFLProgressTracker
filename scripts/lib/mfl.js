@@ -13,6 +13,7 @@ const UA = 'MFLProgressTracker (github.com/cjw19900/MFLProgressTracker; personal
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let lastCall = 0;
 let callCount = 0;
+const problems = { http429: 0, http5xx: 0, network: 0, blocked: 0, other4xx: 0, firstAt: null };
 
 // Rate-limited GET with backoff on 429 / 5xx / network errors (5s, 10s, 30s, 60s, 60s...).
 async function api(pathAndQuery, { raw = false } = {}) {
@@ -30,11 +31,14 @@ async function api(pathAndQuery, { raw = false } = {}) {
       res = await fetch(url, { headers });
     } catch (e) {
       if (attempt >= backoff.length) throw new Error(`Network error on ${url}: ${e.message}`);
+      problems.network++;
       console.warn(`  network error (${e.message}), retrying in ${backoff[attempt] / 1000}s`);
       await sleep(backoff[attempt]);
       continue;
     }
     if (res.status === 429 || res.status >= 500) {
+      if (res.status === 429) problems.http429++; else problems.http5xx++;
+      problems.firstAt = problems.firstAt || callCount;
       if (attempt >= backoff.length) throw new Error(`HTTP ${res.status} on ${url} after retries`);
       console.warn(`  HTTP ${res.status}, backing off ${backoff[attempt] / 1000}s`);
       await sleep(backoff[attempt]);
@@ -44,6 +48,7 @@ async function api(pathAndQuery, { raw = false } = {}) {
       const body = await res.text().catch(() => '');
       const blocked = res.status === 403 && /<!DOCTYPE html|<html/i.test(body);
       const err = new Error(blocked ? `Blocked by MFL (HTTP 403 block page) on ${url}` : `HTTP ${res.status} on ${url}: ${body.slice(0, 200)}`);
+      if (blocked) problems.blocked++; else problems.other4xx++;
       err.status = res.status;
       err.blocked = blocked;
       throw err;
@@ -177,5 +182,5 @@ const newAgesAfter = (history, ts) => history.filter(e => e.reasonType === 'NEW_
 
 module.exports = {
   api, sleep, parseCsv, downloadExport, getManifest, ovrAt, bestPosition, pooled, six, statsAt, newAgesAfter,
-  callCount: () => callCount, TOKEN, RATE_MS,
+  callCount: () => callCount, problems, TOKEN, RATE_MS,
 };

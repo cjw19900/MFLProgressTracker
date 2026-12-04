@@ -10,6 +10,12 @@ on:
       rebuild:
         description: 'Rebuild the workbook even if MFL has no new daily file'
         default: '0'
+      max_calls:
+        description: 'First-team check call cap for this run (default 6000)'
+        default: '6000'
+      rate_ms:
+        description: 'Milliseconds between API calls (default 700; lower = faster, watch for 429s)'
+        default: '700'
   push:
     branches: [api-pipeline]
 
@@ -42,7 +48,8 @@ jobs:
         env:
           OUT_DIR: ${{ github.workspace }}/api-data
           MFL_API_TOKEN: ${{ secrets.MFL_API_TOKEN }}
-          MAX_CHECK_CALLS: '6000'
+          MAX_CHECK_CALLS: ${{ github.event.inputs.max_calls || '6000' }}
+          MFL_RATE_MS: ${{ github.event.inputs.rate_ms || '700' }}
           FORCE_REBUILD: ${{ github.event.inputs.rebuild || '0' }}
           FV_FILE: ${{ github.workspace }}/api-sales/reports/fair_value.json
       - name: Upload latest workbook

@@ -243,6 +243,8 @@ async function firstTeam(players, clubs, state) {
   }
   const remaining = cands.filter(p => !V[p.id]).length;
   const nNew = Object.values(V).filter(v => v.s === 'N').length;
+  console.log(`API problems this run: ${JSON.stringify(M.problems)} over ${M.callCount()} calls at ${M.RATE_MS}ms/call`);
+  wr('state/problems_log.json', [...rd('state/problems_log.json', []), { at: new Date().toISOString(), calls: M.callCount(), rateMs: M.RATE_MS, ...M.problems }].slice(-60));
   console.log(`First-team: checked ${checked} this run, ${nNew} joiners so far, ${remaining} still to check next run.`);
   ft.remaining = remaining;
   wr('state/firstteam.json', ft);
