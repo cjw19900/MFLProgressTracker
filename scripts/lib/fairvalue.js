@@ -23,6 +23,14 @@ function retireBucket(rawYears) {
   return rawYears >= 2 ? rawYears - 1 : null;
 }
 
+// Bucket for a player's CURRENT retirement figure, used when looking up a value (daily tracker). Use the number
+// shown, with no season taken off; 3 is priced as 2 because the table has no 3-season group.
+// retireBucket above is still what converts a past sale's figure when the table is built.
+function currentRetireBucket(years) {
+  if (years == null || years === '' || years > 3) return undefined;
+  return years >= 1 ? Math.min(years, 2) : null;
+}
+
 // Keys: normal -> ovr|age|pos (min 5) then ovr|age (min 10).
 //       retiring -> ovr|Rn|pos (min 5) then ovr|Rn (min 10). Age ignored for retiring players.
 function keysFor({ ovr, age, pos, fwdYears }) {
@@ -155,4 +163,4 @@ function lookup(table, player) {
 
 const round2 = x => (x == null ? null : Math.round(x * 100) / 100);
 
-module.exports = { filterSales, enforceAgeMonotonic, buildTable, lookup, retireBucket, keysFor, weightedMedian, HALF_LIFE_NORMAL, HALF_LIFE_RETIRING };
+module.exports = { filterSales, enforceAgeMonotonic, buildTable, lookup, retireBucket, currentRetireBucket, keysFor, weightedMedian, HALF_LIFE_NORMAL, HALF_LIFE_RETIRING };

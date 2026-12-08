@@ -296,7 +296,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
   for (const p of players.values()) {
     if (!isTeam(p)) continue;
     const best = M.bestPosition(p.positions, p);
-    const fwdYears = FV.retireBucket(p.retirementYears);
+    const fwdYears = FV.currentRetireBucket(p.retirementYears);
     const fv = fvData ? FV.lookup(fvData.table, { ovr: best.ovr, age: p.age, pos: M.pooled(best.pos), fwdYears }) : null;
     let tot6 = 0, totO = 0;
     const daily = days.map((d, i) => {
@@ -327,7 +327,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
     ['Days without a column', hiddenDays.length ? `${hiddenDays.join(', ')} (no training or match — e.g. registrations, reward day).` : 'none'],
     ['Total Change', 'Sum of the six attribute changes (PAC+SHO+PAS+DRI+DEF+PHY) only — OVR change is shown separately and is not added in.'],
     ['Rows', 'Players in a league team (clubs with a division; Arena and Development Center clubs excluded). All Players tab: unlisted players are hidden rows by default — unhide all rows to see everyone. First-Team Joiners tab shows everyone.'],
-    ['Fair Value', fvData ? `From sales report ${fvData.meta.from} to ${fvData.meta.to} (stats at sale, recency weighted). Retiring players valued by years left, not age.` : 'No sales report yet — run the Sales Report workflow first.'],
+    ['Fair Value', fvData ? `From sales report ${fvData.meta.from} to ${fvData.meta.to} (stats at sale, recency weighted). Retiring players valued by years left as shown (3 priced as 2), not age.` : 'No sales report yet — run the Sales Report workflow first.'],
     ['First-team joiners', ft.apiBlocked ? 'NOT UPDATED this run: the MFL API blocked the request (token needed). Tab shows joiners confirmed so far.' : `In a real league team for the first time this season (no earlier league contract, no team progression before season start). ${ft.remaining ? ft.remaining + ' players still waiting to be checked (next run).' : 'All candidates checked.'}`],
   ].forEach(r => notes.addRow(r).commit());
   notes.commit();
