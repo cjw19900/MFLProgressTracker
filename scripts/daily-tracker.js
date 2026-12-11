@@ -184,6 +184,13 @@ async function firstTeam(players, clubs, state) {
   const S0 = state.seasonStart;
   if (!S0) { console.warn('No season start — skipping first-team checks.'); return ft; }
   console.log(`First-team candidates to check: ${cands.length.toLocaleString()} (budget ${budget} calls)`);
+  // Safety net: a team contract dated before this season began is last season's, whatever the contract numbering said at the time
+  // (the 8 Dec rollover run used the previous season's number, so ~2,900 players with Season 18 contracts were flagged as joiners).
+  let downgraded = 0;
+  for (const v of Object.values(V)) {
+    if (v.s === 'N' && v.joined && v.joined < S0) { v.s = 'R'; v.why = 'team contract dated before this season started'; delete v.joined; downgraded++; }
+  }
+  if (downgraded) console.log(`Corrected ${downgraded} first-team verdicts: contract predates season start, so not a first-time joiner.`);
 
   // Stage 1: batched progressions ALL vs CURRENT_SEASON.
   const prior = {};
@@ -220,7 +227,7 @@ async function firstTeam(players, clubs, state) {
         const t = await clubType(e.data && e.data.club, clubs);
         if (NON_TEAM_TYPES.has(t)) continue;
         const sS = e.data && e.data.startSeason;
-        const earlier = seasonNum != null && sS != null ? sS < seasonNum : e.date < S0;
+        const earlier = (seasonNum != null && sS != null ? sS < seasonNum : e.date < S0) || e.date < S0;
         if (earlier) { returning = true; break; }
         joined = joined == null ? e.date : Math.min(joined, e.date);
       }
