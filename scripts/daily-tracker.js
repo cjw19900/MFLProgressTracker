@@ -321,6 +321,32 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
   }
   rows.sort((a, b) => b.tot6 - a.tot6 || b.totO - a.totO);
 
+  // ---- Personal training day (fresh-to-game players) ----
+  // A fresh player's day 1 = the first scheduled training day on which he is in a league team (not season day 1).
+  // A column dated D holds the morning training of D, so "in a team on D's file" = he trained that morning.
+  const trainIdx = allDays.map((d, i) => i).filter(i => sched ? !!(sched[allDays[i]] && sched[allDays[i]].training) : Object.keys(allFiles[i].changes).length > 200);
+  const trainSets = trainIdx.map(i => new Set(allFiles[i].rostered));
+  const sigOf = n => n == null ? null : n === 1 ? 'DAY 1 – exceptional' : n <= 3 ? `Day ${n} – strong` : n <= 10 ? `Day ${n} – good` : `Day ${n} – late`;
+  for (const r of rows) {
+    if (!r.joiner) continue;
+    let n = 0, firstDate = null, gainN = null, gainDate = null;
+    trainIdx.forEach((i, k) => {
+      if (!trainSets[k].has(r.p.id)) return;
+      n++;
+      if (n === 1) firstDate = allDays[i];
+      const c = allFiles[i].changes[r.p.id];
+      if (gainN == null && c && c[1] > 0) { gainN = n; gainDate = allDays[i]; }
+    });
+    r.pt = { n, firstDate, gainN, gainDate };
+    r.signal = gainN != null ? sigOf(gainN) : n === 0 ? 'Waiting for first training day' : n <= 3 ? `No gain yet (day ${n})` : `No gain yet (${n} days)`;
+    const o = r.p.overall % 10;
+    r.tier = o === 4 ? 'x4: tier-break ahead – next +1 OVR can take far longer' : o === 3 ? 'x3: historically ~0.8 pts slower' : '';
+    r.early = gainN != null && gainN <= 3;
+    r.alert = r.early
+      ? (r.p.listPrice == null ? 'Early gainer – not listed' : !r.fv ? `Early gainer – listed $${r.p.listPrice}, no Fair Value` : r.p.listPrice <= r.fv.fairValue ? `BUY CHECK – listed $${r.p.listPrice} at/below FV $${r.fv.fairValue}` : `Early gainer – listed $${r.p.listPrice} vs FV $${r.fv.fairValue}`)
+      : '';
+  }
+
   const date = days.length ? days[days.length - 1] : day(Date.now());
   const file = path.join(OUT, `seasons/S${state.season}/tracker_${date}.xlsx`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -334,6 +360,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
     ['Days without a column', hiddenDays.length ? `${hiddenDays.join(', ')} (no training or match — e.g. registrations, reward day).` : 'none'],
     ['Total Change', 'Sum of the six attribute changes (PAC+SHO+PAS+DRI+DEF+PHY) only — OVR change is shown separately and is not added in.'],
     ['Rows', 'Players in a league team (clubs with a division; Arena and Development Center clubs excluded). All Players tab: unlisted players are hidden rows by default — unhide all rows to see everyone. First-Team Joiners tab shows everyone.'],
+    ['Personal training day', 'Fresh-to-game players: day 1 = the first scheduled training day on which the player is in a league team (a column dated D = training on the morning of D, so run after ~09:30 UK). First Gain On Training Day # counts his own training days. Signal: day 1 exceptional, days 2-3 strong, days 4-10 good, later = late. Gains in a column include the previous evening\'s match, so a day-1 gain could rarely be a match gain. Early Gainers tab = gain on training days 1-3 and currently listed; BUY CHECK = listed at or below Fair Value. Tier Note flags OVR ending in 4 (tier break) or 3.'],
     ['Fair Value', fvData ? `From sales report ${fvData.meta.from} to ${fvData.meta.to} (stats at sale, recency weighted). Retiring players valued by years left as shown (3 priced as 2), not age.` : 'No sales report yet — run the Sales Report workflow first.'],
     ['First-team joiners', ft.apiBlocked ? 'NOT UPDATED this run: the MFL API blocked the request (token needed). Tab shows joiners confirmed so far.' : `In a real league team for the first time this season (no earlier league contract, no team progression before season start). ${ft.remaining ? ft.remaining + ' players still waiting to be checked (next run).' : 'All candidates checked.'}`],
   ].forEach(r => notes.addRow(r).commit());
@@ -343,7 +370,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
     const fixed = [
       ['ID', 10], ['Name', 24], ['Position', 9], ['Age', 6], ['Retire yrs', 10], ['Owner', 20], ['Club', 22],
       ['Listed Price', 12], ['Fair Value', 11], ['Listed − FV', 12], ['FV basis', 10],
-      ...(extra ? [['Joined First Team On', 18], ['First Progressed On', 18], ['Days in Team', 12]] : []),
+      ...(extra ? [['Joined First Team On', 18], ['First Training Day', 16], ['Training Days So Far', 14], ['First Gain On Training Day #', 14], ['First Gain Date', 14], ['Signal', 26], ['Tier Note', 34], ['Alert', 40]] : []),
       ['OVR Before', 11], ['OVR After', 10], ['Total OVR Δ', 11], ['Total Change (6 stats)', 20],
     ];
     const cols = fixed.map(([h, w]) => ({ header: h, width: w }));
@@ -370,7 +397,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
         p.id, p.name, r.best.pos, p.age, p.retirementYears ?? '', p.owner, p.clubName,
         p.listPrice ?? '', r.fv ? r.fv.fairValue : '', r.fv && p.listPrice != null ? Math.round((p.listPrice - r.fv.fairValue) * 100) / 100 : '',
         r.fv ? r.fv.basis + (r.fv.unreliable ? ' (thin)' : '') : '',
-        ...(extra ? [v.joined ? day(v.joined) : '', v.firstProgressed ? day(v.firstProgressed) : 'not yet', v.joined ? Math.max(1, Math.ceil((Date.now() - v.joined) / 86400000)) : ''] : []),
+        ...(extra ? [v.joined ? day(v.joined) : '', r.pt.firstDate || 'not yet', r.pt.n, r.pt.gainN ?? 'not yet', r.pt.gainDate || 'not yet', r.signal, r.tier, r.alert] : []),
         r.ovrBefore, p.overall, r.totO, r.tot6,
       ];
       for (const c of plan) {
@@ -385,6 +412,17 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
   };
   writeTab('All Players', rows, false);
   writeTab('First-Team Joiners', rows.filter(r => r.joiner), true);
+  // Tab 3: early gainers (personal training days 1-3) currently listed on the market, best signal first.
+  {
+    const eg = rows.filter(r => r.early && r.p.listPrice != null).sort((a, b) => a.pt.gainN - b.pt.gainN || a.p.listPrice - b.p.listPrice);
+    const ws = wb.addWorksheet('Early Gainers (Listed)', { views: [{ state: 'frozen', xSplit: 2, ySplit: 1 }] });
+    ws.columns = [['ID', 10], ['Name', 24], ['Position', 9], ['Age', 6], ['OVR', 7], ['Owner', 20], ['Club', 22], ['Listed Price', 12], ['Fair Value', 11], ['Listed ÷ FV', 11],
+      ['First Gain On Training Day #', 14], ['First Gain Date', 14], ['Signal', 22], ['Tier Note', 34], ['Alert', 44]].map(([header, width]) => ({ header, width }));
+    ws.getRow(1).font = { bold: true }; ws.getRow(1).alignment = { wrapText: true, vertical: 'top' }; ws.getRow(1).height = 48; ws.getRow(1).commit();
+    if (!eg.length) ws.addRow(['No early gainers listed yet — first training day is 16 Dec. Players whose first gain comes on their training day 1–3 and who are listed will appear here.']).commit();
+    for (const r of eg) ws.addRow([r.p.id, r.p.name, r.best.pos, r.p.age, r.p.overall, r.p.owner, r.p.clubName, r.p.listPrice, r.fv ? r.fv.fairValue : '', r.fv && r.fv.fairValue ? Math.round(r.p.listPrice / r.fv.fairValue * 100) / 100 : '', r.pt.gainN, r.pt.gainDate, r.signal, r.tier, r.alert]).commit();
+    ws.commit();
+  }
   await wb.commit();
   // Fixed-name copy so there's one link that always opens the latest workbook.
   fs.mkdirSync(path.join(OUT, 'latest'), { recursive: true });
