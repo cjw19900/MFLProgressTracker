@@ -368,10 +368,10 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
 
   const writeTab = (name, list, extra) => {
     const fixed = [
-      ['ID', 10], ['Name', 24], ['Position', 9], ['Age', 6], ['Retire yrs', 10], ['Owner', 20], ['Club', 22],
+      ['ID', 10], ['Name', 24], ['OVR', 7], ['Position', 9], ['Age', 6], ['Retire yrs', 10], ['Owner', 20], ['Club', 22],
       ['Listed Price', 12], ['Fair Value', 11], ['Listed − FV', 12], ['FV basis', 10],
       ...(extra ? [['Joined First Team On', 18], ['First Training Day', 16], ['Training Days So Far', 14], ['First Gain On Training Day #', 14], ['First Gain Date', 14], ['Signal', 26], ['Tier Note', 34], ['Alert', 40]] : []),
-      ['OVR Before', 11], ['OVR After', 10], ['Total OVR Δ', 11], ['Total Change (6 stats)', 20],
+      ['OVR Before', 11], ['Total OVR Δ', 11], ['Total Change (6 stats)', 20],
     ];
     const cols = fixed.map(([h, w]) => ({ header: h, width: w }));
     // Day columns: week 1 visible; later weeks grouped (collapsed) with a visible weekly total after each week.
@@ -387,18 +387,18 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
       plan.push({ type: 'week', span, k: 0 }); plan.push({ type: 'week', span, k: 1 });
       cols.push({ header: `Week ${w + 1} OVR Δ`, width: 12 }); cols.push({ header: `Week ${w + 1} Change`, width: 13 });
     }
-    const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', xSplit: 2, ySplit: 1 }], properties: { outlineProperties: { summaryRight: true } } });
+    const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', xSplit: 3, ySplit: 1 }], properties: { outlineProperties: { summaryRight: true } } });
     ws.columns = cols;
     ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } };
     const hr = ws.getRow(1); hr.font = { bold: true }; hr.alignment = { wrapText: true, vertical: 'top' }; hr.height = 48; hr.commit();
     for (const r of list) {
       const p = r.p, v = r.v || {};
       const vals = [
-        p.id, p.name, r.best.pos, p.age, p.retirementYears ?? '', p.owner, p.clubName,
+        p.id, p.name, p.overall, r.best.pos, p.age, p.retirementYears ?? '', p.owner, p.clubName,
         p.listPrice ?? '', r.fv ? r.fv.fairValue : '', r.fv && p.listPrice != null ? Math.round((p.listPrice - r.fv.fairValue) * 100) / 100 : '',
         r.fv ? r.fv.basis + (r.fv.unreliable ? ' (thin)' : '') : '',
         ...(extra ? [v.joined ? day(v.joined) : '', r.pt.firstDate || 'not yet', r.pt.n, r.pt.gainN ?? 'not yet', r.pt.gainDate || 'not yet', r.signal, r.tier, r.alert] : []),
-        r.ovrBefore, p.overall, r.totO, r.tot6,
+        r.ovrBefore, r.totO, r.tot6,
       ];
       for (const c of plan) {
         if (c.type === 'day') { const d = r.daily[c.i]; vals.push(d ? d[c.k] : '–'); }
@@ -415,12 +415,12 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
   // Tab 3: early gainers (personal training days 1-3) currently listed on the market, best signal first.
   {
     const eg = rows.filter(r => r.early && r.p.listPrice != null).sort((a, b) => a.pt.gainN - b.pt.gainN || a.p.listPrice - b.p.listPrice);
-    const ws = wb.addWorksheet('Early Gainers (Listed)', { views: [{ state: 'frozen', xSplit: 2, ySplit: 1 }] });
-    ws.columns = [['ID', 10], ['Name', 24], ['Position', 9], ['Age', 6], ['OVR', 7], ['Owner', 20], ['Club', 22], ['Listed Price', 12], ['Fair Value', 11], ['Listed ÷ FV', 11],
+    const ws = wb.addWorksheet('Early Gainers (Listed)', { views: [{ state: 'frozen', xSplit: 3, ySplit: 1 }] });
+    ws.columns = [['ID', 10], ['Name', 24], ['OVR', 7], ['Position', 9], ['Age', 6], ['Owner', 20], ['Club', 22], ['Listed Price', 12], ['Fair Value', 11], ['Listed ÷ FV', 11],
       ['First Gain On Training Day #', 14], ['First Gain Date', 14], ['Signal', 22], ['Tier Note', 34], ['Alert', 44]].map(([header, width]) => ({ header, width }));
     ws.getRow(1).font = { bold: true }; ws.getRow(1).alignment = { wrapText: true, vertical: 'top' }; ws.getRow(1).height = 48; ws.getRow(1).commit();
     if (!eg.length) ws.addRow(['No early gainers listed yet — first training day is 16 Dec. Players whose first gain comes on their training day 1–3 and who are listed will appear here.']).commit();
-    for (const r of eg) ws.addRow([r.p.id, r.p.name, r.best.pos, r.p.age, r.p.overall, r.p.owner, r.p.clubName, r.p.listPrice, r.fv ? r.fv.fairValue : '', r.fv && r.fv.fairValue ? Math.round(r.p.listPrice / r.fv.fairValue * 100) / 100 : '', r.pt.gainN, r.pt.gainDate, r.signal, r.tier, r.alert]).commit();
+    for (const r of eg) ws.addRow([r.p.id, r.p.name, r.p.overall, r.best.pos, r.p.age, r.p.owner, r.p.clubName, r.p.listPrice, r.fv ? r.fv.fairValue : '', r.fv && r.fv.fairValue ? Math.round(r.p.listPrice / r.fv.fairValue * 100) / 100 : '', r.pt.gainN, r.pt.gainDate, r.signal, r.tier, r.alert]).commit();
     ws.commit();
   }
   await wb.commit();
