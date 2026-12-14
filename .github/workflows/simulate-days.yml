@@ -1,6 +1,6 @@
 name: Dry run – simulated first training days (no publish)
 on: workflow_dispatch
-permissions: { contents: read }
+permissions: { contents: write }
 jobs:
   simulate:
     runs-on: ubuntu-latest
@@ -25,3 +25,9 @@ jobs:
           FV_FILE: ${{ github.workspace }}/api-sales/reports/fair_value.json
       - uses: actions/upload-artifact@v4
         with: { name: simulated-workbook, path: api-data/seasons/S19/tracker_2026-12-17.xlsx }
+      - name: Push simulated workbook to sim-test branch (scratch only)
+        run: |
+          mkdir out && cp api-data/seasons/S19/tracker_2026-12-17.xlsx out/ && cd out
+          git init -q -b sim-test && git add . && git -c user.name=sim -c user.email=sim@x commit -qm "simulated workbook"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" sim-test
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
