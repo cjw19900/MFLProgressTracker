@@ -1,0 +1,27 @@
+name: Dry run – simulated first training days (no publish)
+on: workflow_dispatch
+permissions: { contents: read }
+jobs:
+  simulate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with: { path: code }
+      - uses: actions/checkout@v5
+        with: { ref: api-data, path: api-data }
+      - uses: actions/checkout@v5
+        with: { ref: api-sales, path: api-sales, sparse-checkout: reports }
+      - uses: actions/setup-node@v5
+        with: { node-version: '24' }
+      - run: npm ci --no-audit --no-fund
+        working-directory: code
+      - name: Simulate 16-17 Dec
+        run: node code/scripts/test/simulate-days.js
+        env:
+          OUT_DIR: ${{ github.workspace }}/api-data
+          MFL_API_TOKEN: ${{ secrets.MFL_API_TOKEN }}
+          MAX_CHECK_CALLS: '300'
+          FV_FILE: ${{ github.workspace }}/api-sales/reports/fair_value.json
+      - uses: actions/upload-artifact@v4
+        with: { name: simulated-workbook, path: api-data/seasons/S19/tracker_2026-12-17.xlsx }
