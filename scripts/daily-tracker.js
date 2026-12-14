@@ -414,7 +414,8 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
   writeTab('First-Team Joiners', rows.filter(r => r.joiner), true);
   // Tab 3: early gainers (personal training days 1-3) currently listed on the market, best signal first.
   {
-    const eg = rows.filter(r => r.early && r.p.listPrice != null).sort((a, b) => a.pt.gainN - b.pt.gainN || a.p.listPrice - b.p.listPrice);
+    const eg = rows.filter(r => r.early && r.p.listPrice != null).sort((a, b) => a.pt.gainN - b.pt.gainN || ratio(a) - ratio(b) || a.p.age - b.p.age);
+    function ratio(r) { return r.fv && r.fv.fairValue ? r.p.listPrice / r.fv.fairValue : 1e9; } // best price vs Fair Value first; no FV last
     const ws = wb.addWorksheet('Early Gainers (Listed)', { views: [{ state: 'frozen', xSplit: 3, ySplit: 1 }] });
     ws.columns = [['ID', 10], ['Name', 24], ['OVR', 7], ['Position', 9], ['Age', 6], ['Owner', 20], ['Club', 22], ['Listed Price', 12], ['Fair Value', 11], ['Listed ÷ FV', 11],
       ['First Gain On Training Day #', 14], ['First Gain Date', 14], ['Signal', 22], ['Tier Note', 34], ['Alert', 44]].map(([header, width]) => ({ header, width }));
