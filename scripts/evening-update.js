@@ -1,0 +1,60 @@
+// Evening match update: stat gains since this morning's 09:00 export build, for everyone in a league team.
+// Read-only on tracker state — tomorrow morning's daily run still records the day properly.
+// Writes latest/evening_latest.xlsx (and seasons/S<n>/evening_<date>.xlsx).
+const fs = require('fs'), path = require('path');
+const ExcelJS = require('exceljs');
+const M = require('./lib/mfl'), FV = require('./lib/fairvalue');
+const OUT = process.env.OUT_DIR;
+const rd = (f, d) => { const p = path.join(OUT, f); return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : d; };
+const STATS = ['pace', 'shooting', 'passing', 'dribbling', 'defense', 'physical'];
+const isTeam = p => p.clubId != null && p.clubDivision != null;
+
+(async () => {
+  const st = rd('state/tracker.json', null);
+  const manifest = await M.getManifest('active');
+  const b = [manifest, ...(manifest.previous || [])].filter(x => x.trigger !== 'MANUAL').sort((a, c) => c.generatedAt - a.generatedAt)[0];
+  const since = b.generatedAt;
+  console.log(`Gains since export build ${new Date(since).toISOString()} (${b.trigger}).`);
+  const players = await M.downloadExport(b.url);
+  const team = [...players.values()].filter(isTeam);
+  const V = (rd('state/firstteam.json', { verdicts: {} })).verdicts;
+  const todayFile = rd(`seasons/S${st.season}/days/${new Date(since).toISOString().slice(0, 10)}.json`, { changes: {} });
+  const fvFile = process.env.FV_FILE; const fvData = fvFile && fs.existsSync(fvFile) ? JSON.parse(fs.readFileSync(fvFile, 'utf8')) : null;
+
+  const gains = {};
+  for (let i = 0; i < team.length; i += 1000) {
+    const ids = team.slice(i, i + 1000).map(p => p.id);
+    const r = await M.api(`/players/progressions?playersIds=${ids.join(',')}&minDate=${since}`);
+    for (const id of ids) { const g = r[id]; if (!g) continue; const t = STATS.reduce((s, k) => s + (g[k] || 0), 0); if (t > 0) gains[id] = { t, g }; }
+  }
+  console.log(`API problems: ${JSON.stringify(M.problems)} over ${M.callCount()} calls. ${Object.keys(gains).length} team players gained since the morning build.`);
+
+  const rows = team.filter(p => gains[p.id]).map(p => {
+    const best = M.bestPosition(p.positions, p);
+    const fv = fvData ? FV.lookup(fvData.table, { ovr: best.ovr, age: p.age, pos: M.pooled(best.pos), fwdYears: FV.currentRetireBucket(p.retirementYears) }) : null;
+    const v = V[p.id], fresh = !!(v && v.s === 'N');
+    const morning = todayFile.changes[p.id] ? todayFile.changes[p.id][1] : 0;
+    return { p, best, fv, fresh, morning, g: gains[p.id] };
+  }).sort((a, c) => (c.fresh - a.fresh) || (c.morning > 0) - (a.morning > 0) || c.g.t - a.g.t || a.p.age - c.p.age);
+
+  const date = new Date().toISOString().slice(0, 10);
+  const file = path.join(OUT, `seasons/S${st.season}/evening_${date}.xlsx`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Evening Gains', { views: [{ state: 'frozen', xSplit: 3, ySplit: 1 }] });
+  ws.columns = [['ID', 10], ['Name', 24], ['OVR', 7], ['Position', 9], ['Age', 6], ['Owner', 20], ['Club', 22], ['Listed Price', 12], ['Fair Value', 11],
+    ['Fresh To Game', 10], ['Morning Training Change', 12], ['Gains Since 09:00', 11], ['Stats Gained', 30]].map(([header, width]) => ({ header, width }));
+  ws.getRow(1).font = { bold: true }; ws.getRow(1).alignment = { wrapText: true, vertical: 'top' }; ws.getRow(1).height = 45;
+  for (const r of rows) ws.addRow([r.p.id, r.p.name, r.p.overall, r.best.pos, r.p.age, r.p.owner, r.p.clubName, r.p.listPrice ?? '', r.fv ? r.fv.fairValue : '',
+    r.fresh ? 'YES' : '', r.morning, r.g.t, STATS.filter(k => r.g.g[k]).map(k => `${k} +${r.g.g[k]}`).join(', ')]);
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 13 } };
+  const n = wb.addWorksheet('Notes');
+  [['What', `Stat gains (six outfield stats) since the ${new Date(since).toISOString().slice(0, 16)} UTC export build — mainly tonight\'s match gains. Run after the last match (~22:30 UK).`],
+   ['Order', 'Fresh-to-game players first, then players who also gained in this morning\'s training, then biggest gain, then youngest.'],
+   ['Note', 'Snapshot only. Tomorrow morning\'s main tracker records these gains in its next day column (matches of D-1 + training of D).'],
+   ['Counts', `${team.length.toLocaleString()} players in league teams; ${rows.length.toLocaleString()} gained; ${rows.filter(r => r.fresh).length} of them fresh to the game.`]].forEach(r => n.addRow(r));
+  await wb.xlsx.writeFile(file);
+  fs.mkdirSync(path.join(OUT, 'latest'), { recursive: true });
+  fs.copyFileSync(file, path.join(OUT, 'latest', 'evening_latest.xlsx'));
+  console.log(`Wrote ${file}: ${rows.length} gainers, ${rows.filter(r => r.fresh).length} fresh.`);
+})().catch(e => { console.error(e); process.exit(1); });

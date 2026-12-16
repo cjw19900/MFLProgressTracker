@@ -1,0 +1,32 @@
+name: Evening match update
+on:
+  schedule:
+    - cron: '35 22 * * *'
+  workflow_dispatch:
+permissions: { contents: write }
+jobs:
+  evening:
+    runs-on: ubuntu-latest
+    concurrency: { group: api-data, cancel-in-progress: false }
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with: { path: code }
+      - uses: actions/checkout@v5
+        with: { ref: api-data, path: api-data }
+      - uses: actions/checkout@v5
+        with: { ref: api-sales, path: api-sales, sparse-checkout: reports }
+      - uses: actions/setup-node@v5
+        with: { node-version: '24' }
+      - run: npm ci --no-audit --no-fund
+        working-directory: code
+      - run: node code/scripts/evening-update.js
+        env:
+          OUT_DIR: ${{ github.workspace }}/api-data
+          MFL_API_TOKEN: ${{ secrets.MFL_API_TOKEN }}
+          FV_FILE: ${{ github.workspace }}/api-sales/reports/fair_value.json
+      - name: Publish to api-data branch
+        run: bash code/scripts/publish-api-data.sh api-data "Evening update $(date -u +%Y-%m-%d)"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
