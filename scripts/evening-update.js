@@ -13,7 +13,7 @@ const isTeam = p => p.clubId != null && p.clubDivision != null;
   const st = rd('state/tracker.json', null);
   const manifest = await M.getManifest('active');
   const b = [manifest, ...(manifest.previous || [])].filter(x => x.trigger !== 'MANUAL').sort((a, c) => c.generatedAt - a.generatedAt)[0];
-  const since = b.generatedAt;
+  const since = process.env.SINCE ? Date.parse(process.env.SINCE) : b.generatedAt;
   console.log(`Gains since export build ${new Date(since).toISOString()} (${b.trigger}).`);
   const players = await M.downloadExport(b.url);
   const team = [...players.values()].filter(isTeam);
