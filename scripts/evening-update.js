@@ -21,6 +21,7 @@ const isTeam = p => p.clubId != null && p.clubDivision != null;
   const todayFile = rd(`seasons/S${st.season}/days/${new Date(since).toISOString().slice(0, 10)}.json`, { changes: {} });
   const fvFile = process.env.FV_FILE; const fvData = fvFile && fs.existsSync(fvFile) ? JSON.parse(fs.readFileSync(fvFile, 'utf8')) : null;
 
+  const rostered = new Set(todayFile.rostered || []);
   const gains = {};
   for (let i = 0; i < team.length; i += 1000) {
     const ids = team.slice(i, i + 1000).map(p => p.id);
@@ -34,8 +35,9 @@ const isTeam = p => p.clubId != null && p.clubDivision != null;
     const fv = fvData ? FV.lookup(fvData.table, { ovr: best.ovr, age: p.age, pos: M.pooled(best.pos), fwdYears: FV.currentRetireBucket(p.retirementYears) }) : null;
     const v = V[p.id], fresh = !!(v && v.s === 'N');
     const morning = todayFile.changes[p.id] ? todayFile.changes[p.id][1] : 0;
-    return { p, best, fv, fresh, morning, g: gains[p.id] };
-  }).sort((a, c) => (c.fresh - a.fresh) || (c.morning > 0) - (a.morning > 0) || c.g.t - a.g.t || a.p.age - c.p.age);
+    const late = rostered.size > 0 && !rostered.has(p.id); // joined a team after the morning build: missed training, not yet checked
+    return { p, best, fv, fresh, morning, late, g: gains[p.id] };
+  }).sort((a, c) => (c.fresh - a.fresh) || (c.late - a.late) || (c.morning > 0) - (a.morning > 0) || c.g.t - a.g.t || a.p.age - c.p.age);
 
   const date = new Date().toISOString().slice(0, 10);
   const file = path.join(OUT, `seasons/S${st.season}/evening_${date}.xlsx`);
@@ -43,11 +45,11 @@ const isTeam = p => p.clubId != null && p.clubDivision != null;
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Evening Gains', { views: [{ state: 'frozen', xSplit: 3, ySplit: 1 }] });
   ws.columns = [['ID', 10], ['Name', 24], ['OVR', 7], ['Position', 9], ['Age', 6], ['Owner', 20], ['Club', 22], ['Listed Price', 12], ['Fair Value', 11],
-    ['Fresh To Game', 10], ['Morning Training Change', 12], ['Gains Since 09:00', 11], ['Stats Gained', 30]].map(([header, width]) => ({ header, width }));
+    ['Fresh To Game', 10], ['Joined Team After Morning Build', 14], ['Morning Training Change', 12], ['Gains Since 09:00', 11], ['Stats Gained', 30]].map(([header, width]) => ({ header, width }));
   ws.getRow(1).font = { bold: true }; ws.getRow(1).alignment = { wrapText: true, vertical: 'top' }; ws.getRow(1).height = 45;
   for (const r of rows) ws.addRow([r.p.id, r.p.name, r.p.overall, r.best.pos, r.p.age, r.p.owner, r.p.clubName, r.p.listPrice ?? '', r.fv ? r.fv.fairValue : '',
-    r.fresh ? 'YES' : '', r.morning, r.g.t, STATS.filter(k => r.g.g[k]).map(k => `${k} +${r.g.g[k]}`).join(', ')]);
-  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 13 } };
+    r.fresh ? 'YES' : '', r.late ? 'YES – missed training, fresh status checked in tomorrow\'s run' : '', r.morning, r.g.t, STATS.filter(k => r.g.g[k]).map(k => `${k} +${r.g.g[k]}`).join(', ')]);
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 14 } };
   const n = wb.addWorksheet('Notes');
   [['What', `Stat gains (six outfield stats) since the ${new Date(since).toISOString().slice(0, 16)} UTC export build — mainly tonight\'s match gains. Run after the last match (~22:30 UK).`],
    ['Order', 'Fresh-to-game players first, then players who also gained in this morning\'s training, then biggest gain, then youngest.'],
