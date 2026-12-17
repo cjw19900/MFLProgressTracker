@@ -246,9 +246,12 @@ async function firstTeam(players, clubs, state) {
     } catch (e) { if (e.blocked) { wr('state/firstteam.json', ft); throw e; } console.warn(`  player ${p.id}: ${e.message}`); }
   }
   // Backfill (Dec 2026): joiners checked before the Arena flag existed get their contract history re-read once.
-  let arenaBackfilled = 0;
+  // Capped per run and saved as it goes: on 17 Dec a 12k-call backfill at 500ms hit repeated 429s on /events and timed out.
+  let arenaBackfilled = 0; const arenaCap = Number(process.env.ARENA_BACKFILL_CAP || 2500); const p429 = M.problems.http429;
   for (const [id, v] of Object.entries(V)) {
-    if (budget < 3) break;
+    if (budget < 3 || arenaBackfilled >= arenaCap) break;
+    if (M.problems.http429 - p429 >= 5) { console.warn('Arena backfill paused: MFL is rate-limiting /events.'); break; }
+    if (arenaBackfilled && arenaBackfilled % 250 === 0) wr('state/firstteam.json', ft);
     if (v.s !== 'N' || v.arenaChecked) continue;
     try {
       const r = await spend(`/events?playerId=${id}&type=players.contractSigned&limit=25`);
