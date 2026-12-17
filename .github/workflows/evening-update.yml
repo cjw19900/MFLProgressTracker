@@ -30,6 +30,15 @@ jobs:
           MFL_API_TOKEN: ${{ secrets.MFL_API_TOKEN }}
           SINCE: ${{ github.event.inputs.since || '' }}
           FV_FILE: ${{ github.workspace }}/api-sales/reports/fair_value.json
+      - name: Rebuild the main workbook with tonight's provisional column
+        run: node code/scripts/daily-tracker.js
+        env:
+          OUT_DIR: ${{ github.workspace }}/api-data
+          MFL_API_TOKEN: ${{ secrets.MFL_API_TOKEN }}
+          FORCE_REBUILD: '1'
+          MAX_CHECK_CALLS: '0'
+          ARENA_BACKFILL_CAP: '0'
+          FV_FILE: ${{ github.workspace }}/api-sales/reports/fair_value.json
       - name: Publish to api-data branch
         run: bash code/scripts/publish-api-data.sh api-data "Evening update $(date -u +%Y-%m-%d)"
         env:

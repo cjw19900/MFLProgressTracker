@@ -316,6 +316,13 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
   const evCols = days.map(evOf);
   const matchLabel = d => { const m = sched && sched[prevDay(d)] && sched[prevDay(d)].matches; return m && m.length ? m.join(' + ') : 'matches'; };
   const rosterSets = dayFiles.map(f => new Set(f.rostered));
+  // Tonight: an evening snapshot taken after the latest build (no next-morning column yet) gets a provisional column
+  // at the end, so the evening run can republish the whole workbook. Next morning it becomes a normal "(evening)" column.
+  const lastDay = allDays[allDays.length - 1];
+  const tonightRaw = lastDay ? rd(`seasons/S${state.season}/evening/${lastDay}.json`, null) : null;
+  const tonight = tonightRaw && days[days.length - 1] === lastDay ? tonightRaw : null;
+  const tonightIdx = days.length - 1;
+  const tg = id => (tonight && tonight.gains[id]) || 0;
   const V = ft.verdicts;
 
   // Daily-diff fallback for "First Progressed On" once tracking is running.
@@ -341,6 +348,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
       tot6 += c[1]; totO += c[0];
       return c;
     });
+    if (tonight && daily[tonightIdx]) tot6 += tg(p.id);
     const b = baseline[p.id];
     const v = V[p.id];
     rows.push({
@@ -371,6 +379,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
       // Joined after the morning build but played that evening: count the match as day 1 of his own.
       if (gainN == null && mg > 0 && n === 1) { gainN = 1; gainDate = prevDay(allDays[i]); }
     });
+    if (gainN == null && n >= 1 && tg(r.p.id) > 0) { gainN = n; gainDate = lastDay; }
     r.pt = { n, firstDate, gainN, gainDate };
     r.signal = gainN != null ? sigOf(gainN) : n === 0 ? 'Waiting for first training day' : n <= 3 ? `No gain yet (day ${n})` : `No gain yet (${n} days)`;
     const o = r.p.overall % 10;
@@ -423,6 +432,11 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
         const tag = evCols[i] ? (sched && sched[days[i]] && sched[days[i]].training ? ' · training' : '') : (labels[i] ? ` · ${labels[i]}` : '');
         cols.push({ header: `${fmtDay(days[i])}${tag} · OVR Δ`, width: 14, outlineLevel: w > 0 ? 1 : 0, hidden: w > 0 });
         cols.push({ header: `${fmtDay(days[i])}${tag} · Change`, width: 14, outlineLevel: w > 0 ? 1 : 0, hidden: w > 0 });
+        if (tonight && i === tonightIdx) {
+          plan.push({ type: 'tonight' });
+          const m = sched && sched[lastDay] && sched[lastDay].matches;
+          cols.push({ header: `${fmtDay(lastDay)} · ${m && m.length ? m.join(' + ') : 'matches'} (evening, provisional) · Change`, width: 16 });
+        }
       }
       plan.push({ type: 'week', span, k: 0 }); plan.push({ type: 'week', span, k: 1 });
       cols.push({ header: `Week ${w + 1} OVR Δ`, width: 12 }); cols.push({ header: `Week ${w + 1} Change`, width: 13 });
@@ -443,7 +457,8 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
       for (const c of plan) {
         if (c.type === 'match') { const d = r.daily[c.i]; vals.push(d ? (evCols[c.i].gains[p.id] || 0) : '–'); }
         else if (c.type === 'day') { const d = r.daily[c.i]; vals.push(d ? (c.k === 1 && evCols[c.i] ? d[1] - (evCols[c.i].gains[p.id] || 0) : d[c.k]) : '–'); }
-        else { const ds = c.span.map(i => r.daily[i]).filter(Boolean); vals.push(ds.length ? ds.reduce((t, d) => t + d[c.k], 0) : '–'); }
+        else if (c.type === 'tonight') vals.push(r.daily[tonightIdx] ? tg(p.id) : '–');
+        else { const ds = c.span.map(i => r.daily[i]).filter(Boolean); vals.push(ds.length ? ds.reduce((t, d) => t + d[c.k], 0) + (c.k === 1 && tonight && c.span.includes(tonightIdx) && r.daily[tonightIdx] ? tg(p.id) : 0) : '–'); }
       }
       const row = ws.addRow(vals);
       if (!extra && p.listPrice == null) row.hidden = true;
