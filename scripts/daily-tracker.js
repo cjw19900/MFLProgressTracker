@@ -323,6 +323,12 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
   const tonight = tonightRaw && days[days.length - 1] === lastDay ? tonightRaw : null;
   const tonightIdx = days.length - 1;
   const tg = id => (tonight && tonight.gains[id]) || 0;
+  // Evening rebuild: owner and listed price as of the evening run (live API), not the 09:00 export.
+  if (tonight && tonight.listings) for (const p of players.values()) {
+    if (!isTeam(p)) continue;
+    p.listPrice = tonight.listings[p.id] ?? null;
+    if (tonight.owners && tonight.owners[p.id]) p.owner = tonight.owners[p.id];
+  }
   const V = ft.verdicts;
 
   // Daily-diff fallback for "First Progressed On" once tracking is running.

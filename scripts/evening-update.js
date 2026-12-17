@@ -45,10 +45,38 @@ const isTeam = p => p.clubId != null && p.clubDivision != null;
 
   const date = new Date().toISOString().slice(0, 10);
   const evDate = new Date(since).toISOString().slice(0, 10);
+  // Live market state, so the evening workbook doesn't show players bought or delisted since the 09:00 export.
+  let listings = null, owners = null;
+  try {
+    listings = {}; let before = null, pages = 0;
+    for (;;) {
+      const page = await M.api(`/listings?type=PLAYER&status=AVAILABLE&limit=50${before ? `&beforeListingId=${before}` : ''}`);
+      if (!Array.isArray(page) || !page.length) break;
+      for (const l of page) if (l.player && l.player.id != null) listings[l.player.id] = Number(l.price);
+      pages++; before = page[page.length - 1].listingResourceId;
+      if (page.length < 50 || !before || pages > 2000) break;
+    }
+    console.log(`Live listings: ${Object.keys(listings).length.toLocaleString()} players listed now (${pages} pages).`);
+  } catch (e) { console.warn(`Live listings failed (${e.message}); evening workbook keeps the morning listing prices.`); listings = null; }
+  // Live owners for fresh-to-game players (bulk lookup by ID; skipped if the API doesn't support it).
+  try {
+    const ids = Object.entries(V).filter(([, v]) => v.s === 'N').map(([id]) => Number(id));
+    owners = {};
+    const probe = await M.api(`/players?playersIds=${ids.slice(0, 50).join(',')}&limit=50`);
+    const arr = Array.isArray(probe) ? probe : (probe.players || probe.items || []);
+    const ok = arr.length > 1 && arr.every(x => x && x.id != null) && new Set(arr.map(x => x.id)).size > 1 && arr.every(x => ids.slice(0, 50).includes(x.id));
+    console.log(`Bulk player lookup by ID: ${ok ? 'works' : 'not supported'} (${arr.length} returned for 50 asked).`);
+    if (!ok) owners = null;
+    else for (let i = 0; i < ids.length; i += 50) {
+      const r = i === 0 ? probe : await M.api(`/players?playersIds=${ids.slice(i, i + 50).join(',')}&limit=50`);
+      for (const x of (Array.isArray(r) ? r : (r.players || r.items || []))) if (x.ownedBy) owners[x.id] = x.ownedBy.name || x.ownedBy.walletAddress;
+    }
+    if (owners) console.log(`Live owners refreshed for ${Object.keys(owners).length.toLocaleString()} fresh players.`);
+  } catch (e) { console.warn(`Owner refresh failed (${e.message}).`); owners = null; }
   if (!process.env.SINCE) {
     const jf = path.join(OUT, `seasons/S${st.season}/evening/${evDate}.json`);
     fs.mkdirSync(path.dirname(jf), { recursive: true });
-    fs.writeFileSync(jf, JSON.stringify({ date: evDate, since, takenAt: Date.now(), gains: Object.fromEntries(Object.entries(gains).map(([id, x]) => [id, x.t])) }));
+    fs.writeFileSync(jf, JSON.stringify({ date: evDate, since, takenAt: Date.now(), listings, owners, gains: Object.fromEntries(Object.entries(gains).map(([id, x]) => [id, x.t])) }));
   }
   const file = path.join(OUT, `seasons/S${st.season}/evening_${date}.xlsx`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
