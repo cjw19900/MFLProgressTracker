@@ -116,10 +116,14 @@ const isTeam = p => p.clubId != null && p.clubDivision != null;
 const NON_TEAM_TYPES = new Set(['DEVELOPMENT_CENTER', 'ARENA']);
 
 // Log how many players sit in division-less (Arena / DC) clubs, and whether any of them progressed.
-function nonTeamDiagnostics(players, changes) {
-  let n = 0, moved = 0;
-  for (const p of players.values()) if (p.clubId != null && p.clubDivision == null) { n++; if (changes[p.id]) moved++; }
+function nonTeamDiagnostics(players, changes, clubs = rd('state/clubs.json', {})) {
+  let n = 0, moved = 0; const by = {};
+  for (const p of players.values()) if (p.clubId != null && p.clubDivision == null) {
+    n++; const t = clubs[p.clubId] || 'type not looked up'; by[t] = by[t] || [0, 0]; by[t][0]++;
+    if (changes[p.id]) { moved++; by[t][1]++; }
+  }
   console.log(`  ${n.toLocaleString()} players in Arena/DC clubs (excluded), ${moved.toLocaleString()} of them changed stats`);
+  console.log(`  by club type (players, changed): ${JSON.stringify(by)}`);
 }
 
 async function clubType(id, clubs) {
@@ -218,13 +222,14 @@ async function firstTeam(players, clubs, state) {
       V[p.id] = { s: 'R', why: 'progressed before this season' }; checked++; continue;
     }
     // Contract history (newest first). Any pre-season contract with a non-DC club = returning.
-    let before = null, returning = false, joined = null, any = false;
+    let before = null, returning = false, joined = null, any = false, arena = false;
     for (let pg = 0; pg < 6 && budget > 0; pg++) {
       const r = await spend(`/events?playerId=${p.id}&type=players.contractSigned&limit=25${before ? `&beforeEventId=${before}` : ''}`);
       const items = r.items || [];
       for (const e of items) {
         any = true;
         const t = await clubType(e.data && e.data.club, clubs);
+        if (t === 'ARENA' && e.date < S0) arena = true;
         if (NON_TEAM_TYPES.has(t)) continue;
         const sS = e.data && e.data.startSeason;
         const earlier = (seasonNum != null && sS != null ? sS < seasonNum : e.date < S0) || e.date < S0;
@@ -236,10 +241,23 @@ async function firstTeam(players, clubs, state) {
     }
     V[p.id] = returning
       ? { s: 'R', why: 'had a team contract before this season' }
-      : { s: 'N', joined, firstProgressed, why: any ? 'first team contract this season' : 'no earlier contract found' };
+      : { s: 'N', joined, firstProgressed, arena, arenaChecked: true, why: any ? 'first team contract this season' : 'no earlier contract found' };
     checked++;
     } catch (e) { if (e.blocked) { wr('state/firstteam.json', ft); throw e; } console.warn(`  player ${p.id}: ${e.message}`); }
   }
+  // Backfill (Dec 2026): joiners checked before the Arena flag existed get their contract history re-read once.
+  let arenaBackfilled = 0;
+  for (const [id, v] of Object.entries(V)) {
+    if (budget < 3) break;
+    if (v.s !== 'N' || v.arenaChecked) continue;
+    try {
+      const r = await spend(`/events?playerId=${id}&type=players.contractSigned&limit=25`);
+      let arena = false;
+      for (const e of r.items || []) if (e.date < S0 && (await clubType(e.data && e.data.club, clubs)) === 'ARENA') { arena = true; break; }
+      v.arena = arena; v.arenaChecked = true; arenaBackfilled++;
+    } catch (e) { if (e.blocked) { wr('state/firstteam.json', ft); throw e; } }
+  }
+  if (arenaBackfilled) console.log(`Arena flag backfilled for ${arenaBackfilled} joiners; ${Object.values(V).filter(v => v.s === 'N' && !v.arenaChecked).length} left.`);
   // Players confirmed new with no first progression yet get it from history once (cheap: only joiners).
   for (const [id, v] of Object.entries(V)) {
     if (budget < 1) break;
@@ -384,7 +402,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
     const fixed = [
       ['ID', 10], ['Name', 24], ['OVR', 7], ['Position', 9], ['Age', 6], ['Retire yrs', 10], ['Owner', 20], ['Club', 22],
       ['Listed Price', 12], ['Fair Value', 11], ['Listed − FV', 12], ['FV basis', 10],
-      ...(extra ? [['Joined First Team On', 18], ['First Training Day', 16], ['Training Days So Far', 14], ['First Gain On Training Day #', 14], ['First Gain Date', 14], ['Signal', 26], ['Tier Note', 34], ['Alert', 40]] : []),
+      ...(extra ? [['Joined First Team On', 18], ['Previously In Arena', 11], ['First Training Day', 16], ['Training Days So Far', 14], ['First Gain On Training Day #', 14], ['First Gain Date', 14], ['Signal', 26], ['Tier Note', 34], ['Alert', 40]] : []),
       ['OVR Before', 11], ['Total OVR Δ', 11], ['Total Change (6 stats)', 20],
     ];
     const cols = fixed.map(([h, w]) => ({ header: h, width: w }));
@@ -416,7 +434,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
         p.id, p.name, p.overall, r.best.pos, p.age, p.retirementYears ?? '', p.owner, p.clubName,
         p.listPrice ?? '', r.fv ? r.fv.fairValue : '', r.fv && p.listPrice != null ? Math.round((p.listPrice - r.fv.fairValue) * 100) / 100 : '',
         r.fv ? r.fv.basis + (r.fv.unreliable ? ' (thin)' : '') : '',
-        ...(extra ? [v.joined ? day(v.joined) : '', r.pt.firstDate || 'not yet', r.pt.n, r.pt.gainN ?? 'not yet', r.pt.gainDate || 'not yet', r.signal, r.tier, r.alert] : []),
+        ...(extra ? [v.joined ? day(v.joined) : '', v.arena ? 'YES' : v.arenaChecked ? '' : '?', r.pt.firstDate || 'not yet', r.pt.n, r.pt.gainN ?? 'not yet', r.pt.gainDate || 'not yet', r.signal, r.tier, r.alert] : []),
         r.ovrBefore, r.totO, r.tot6,
       ];
       for (const c of plan) {
