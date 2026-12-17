@@ -286,6 +286,14 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
   const dayFiles = allFiles.filter((f, i) => keep[i]);
   const hiddenDays = allDays.filter((d, i) => !keep[i]);
   const labels = days.map(d => dayLabel(sched, d));
+  // Evening match snapshots (scripts/evening-update.js): seasons/S<n>/evening/<date>.json = six-stat gains between that
+  // day's 09:00 build and the evening run (i.e. that evening's matches). When one exists for D-1, column D is split into
+  // "D-1 · matches" and "D · training"; otherwise column D stays combined.
+  const prevDay = d => new Date(Date.parse(d + 'T12:00:00Z') - 86400000).toISOString().slice(0, 10);
+  const evOf = d => rd(`seasons/S${state.season}/evening/${prevDay(d)}.json`, null);
+  const evAll = allDays.map(evOf);
+  const evCols = days.map(evOf);
+  const matchLabel = d => { const m = sched && sched[prevDay(d)] && sched[prevDay(d)].matches; return m && m.length ? m.join(' + ') : 'matches'; };
   const rosterSets = dayFiles.map(f => new Set(f.rostered));
   const V = ft.verdicts;
 
@@ -331,11 +339,16 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
     if (!r.joiner) continue;
     let n = 0, firstDate = null, gainN = null, gainDate = null;
     trainIdx.forEach((i, k) => {
+      const ev = evAll[i], mg = ev && ev.gains[r.p.id] || 0;
+      // A match gain on the evening before this column belongs to the player's previous personal training day.
+      if (gainN == null && mg > 0 && n >= 1) { gainN = n; gainDate = prevDay(allDays[i]); }
       if (!trainSets[k].has(r.p.id)) return;
       n++;
       if (n === 1) firstDate = allDays[i];
       const c = allFiles[i].changes[r.p.id];
-      if (gainN == null && c && c[1] > 0) { gainN = n; gainDate = allDays[i]; }
+      if (gainN == null && c && c[1] - mg > 0) { gainN = n; gainDate = allDays[i]; }
+      // Joined after the morning build but played that evening: count the match as day 1 of his own.
+      if (gainN == null && mg > 0 && n === 1) { gainN = 1; gainDate = prevDay(allDays[i]); }
     });
     r.pt = { n, firstDate, gainN, gainDate };
     r.signal = gainN != null ? sigOf(gainN) : n === 0 ? 'Waiting for first training day' : n <= 3 ? `No gain yet (day ${n})` : `No gain yet (${n} days)`;
@@ -358,6 +371,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
     ['Days tracked', days.join(', ') || 'none yet'],
     ['Daily columns', `Each column dated D = matches on the evening of D-1 + training on the morning of D (MFL builds its file ~09:00 UTC). Labels come from the season schedule${sched ? '' : ' (none loaded for this season)'}. Cup and playoff matches only apply to clubs still in them. "–" = not in a team that day.`],
     ['Days without a column', hiddenDays.length ? `${hiddenDays.join(', ')} (no training or match — e.g. registrations, reward day).` : 'none'],
+    ['Evening split', 'When an evening match snapshot exists, that night\'s match gains get their own "(evening) · Change" column dated the match day, and the next morning\'s column shows training only. OVR Δ stays on the morning column (it includes the match). Nights without a snapshot stay combined ("MD + training"). Totals are the same either way.'],
     ['Total Change', 'Sum of the six attribute changes (PAC+SHO+PAS+DRI+DEF+PHY) only — OVR change is shown separately and is not added in.'],
     ['Rows', 'Players in a league team (clubs with a division; Arena and Development Center clubs excluded). All Players tab: unlisted players are hidden rows by default — unhide all rows to see everyone. First-Team Joiners tab shows everyone.'],
     ['Personal training day', 'Fresh-to-game players: day 1 = the first scheduled training day on which the player is in a league team (a column dated D = training on the morning of D, so run after ~09:30 UK). First Gain On Training Day # counts his own training days. Signal: day 1 exceptional, days 2-3 strong, days 4-10 good, later = late. Gains in a column include the previous evening\'s match, so a day-1 gain could rarely be a match gain. Early Gainers tab = gain on training days 1-3 and currently listed; BUY CHECK = listed at or below Fair Value. Tier Note flags OVR ending in 4 (tier break) or 3.'],
@@ -379,8 +393,13 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
     for (let w = 0; w * 7 < days.length; w++) {
       const span = days.slice(w * 7, w * 7 + 7).map((d, j) => w * 7 + j);
       for (const i of span) {
+        const hid = { outlineLevel: w > 0 ? 1 : 0, hidden: w > 0 };
+        if (evCols[i]) {
+          plan.push({ type: 'match', i });
+          cols.push({ header: `${fmtDay(prevDay(days[i]))} · ${matchLabel(days[i])} (evening) · Change`, width: 14, ...hid });
+        }
         plan.push({ type: 'day', i, k: 0 }); plan.push({ type: 'day', i, k: 1 });
-        const tag = labels[i] ? ` · ${labels[i]}` : '';
+        const tag = evCols[i] ? (sched && sched[days[i]] && sched[days[i]].training ? ' · training' : '') : (labels[i] ? ` · ${labels[i]}` : '');
         cols.push({ header: `${fmtDay(days[i])}${tag} · OVR Δ`, width: 14, outlineLevel: w > 0 ? 1 : 0, hidden: w > 0 });
         cols.push({ header: `${fmtDay(days[i])}${tag} · Change`, width: 14, outlineLevel: w > 0 ? 1 : 0, hidden: w > 0 });
       }
@@ -401,7 +420,8 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
         r.ovrBefore, r.totO, r.tot6,
       ];
       for (const c of plan) {
-        if (c.type === 'day') { const d = r.daily[c.i]; vals.push(d ? d[c.k] : '–'); }
+        if (c.type === 'match') { const d = r.daily[c.i]; vals.push(d ? (evCols[c.i].gains[p.id] || 0) : '–'); }
+        else if (c.type === 'day') { const d = r.daily[c.i]; vals.push(d ? (c.k === 1 && evCols[c.i] ? d[1] - (evCols[c.i].gains[p.id] || 0) : d[c.k]) : '–'); }
         else { const ds = c.span.map(i => r.daily[i]).filter(Boolean); vals.push(ds.length ? ds.reduce((t, d) => t + d[c.k], 0) : '–'); }
       }
       const row = ws.addRow(vals);

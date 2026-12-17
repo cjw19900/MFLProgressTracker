@@ -44,6 +44,12 @@ const isTeam = p => p.clubId != null && p.clubDivision != null;
   }).sort((a, c) => (c.fresh - a.fresh) || (c.late - a.late) || (c.morning > 0) - (a.morning > 0) || c.g.t - a.g.t || a.p.age - c.p.age);
 
   const date = new Date().toISOString().slice(0, 10);
+  const evDate = new Date(since).toISOString().slice(0, 10);
+  if (!process.env.SINCE) {
+    const jf = path.join(OUT, `seasons/S${st.season}/evening/${evDate}.json`);
+    fs.mkdirSync(path.dirname(jf), { recursive: true });
+    fs.writeFileSync(jf, JSON.stringify({ date: evDate, since, takenAt: Date.now(), gains: Object.fromEntries(Object.entries(gains).map(([id, x]) => [id, x.t])) }));
+  }
   const file = path.join(OUT, `seasons/S${st.season}/evening_${date}.xlsx`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const wb = new ExcelJS.Workbook();
