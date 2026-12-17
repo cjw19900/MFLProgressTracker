@@ -14,6 +14,10 @@ const isTeam = p => p.clubId != null && p.clubDivision != null;
   const manifest = await M.getManifest('active');
   const b = [manifest, ...(manifest.previous || [])].filter(x => x.trigger !== 'MANUAL').sort((a, c) => c.generatedAt - a.generatedAt)[0];
   const since = process.env.SINCE ? Date.parse(process.env.SINCE) : b.generatedAt;
+  if (!process.env.SINCE && Date.now() - since < 2 * 3600e3) {
+    console.log(`Latest export build is under 2 hours old (${new Date(since).toISOString()}): the morning tracker already covers last night's matches. Nothing to do.`);
+    return;
+  }
   console.log(`Gains since export build ${new Date(since).toISOString()} (${b.trigger}).`);
   const players = await M.downloadExport(b.url);
   const team = [...players.values()].filter(isTeam);
