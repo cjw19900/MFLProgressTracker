@@ -58,21 +58,18 @@ const isTeam = p => p.clubId != null && p.clubDivision != null;
     }
     console.log(`Live listings: ${Object.keys(listings).length.toLocaleString()} players listed now (${pages} pages).`);
   } catch (e) { console.warn(`Live listings failed (${e.message}); evening workbook keeps the morning listing prices.`); listings = null; }
-  // Live owners for fresh-to-game players (bulk lookup by ID; skipped if the API doesn't support it).
+  // Live owners for fresh-to-game players who have gained this season (bulk lookup by ID isn't supported: one call each).
   try {
-    const ids = Object.entries(V).filter(([, v]) => v.s === 'N').map(([id]) => Number(id));
-    owners = {};
-    const probe = await M.api(`/players?playersIds=${ids.slice(0, 50).join(',')}&limit=50`);
-    const arr = Array.isArray(probe) ? probe : (probe.players || probe.items || []);
-    const ok = arr.length > 1 && arr.every(x => x && x.id != null) && new Set(arr.map(x => x.id)).size > 1 && arr.every(x => ids.slice(0, 50).includes(x.id));
-    console.log(`Bulk player lookup by ID: ${ok ? 'works' : 'not supported'} (${arr.length} returned for 50 asked).`);
-    if (!ok) owners = null;
-    else for (let i = 0; i < ids.length; i += 50) {
-      const r = i === 0 ? probe : await M.api(`/players?playersIds=${ids.slice(i, i + 50).join(',')}&limit=50`);
-      for (const x of (Array.isArray(r) ? r : (r.players || r.items || []))) if (x.ownedBy) owners[x.id] = x.ownedBy.name || x.ownedBy.walletAddress;
+    const gained = new Set(Object.keys(gains));
+    for (const d of st.days || []) { const f = rd(`seasons/S${st.season}/days/${d}.json`, { changes: {} }); for (const [id, c] of Object.entries(f.changes)) if (c[1] > 0) gained.add(id); }
+    const ids = Object.entries(V).filter(([id, v]) => v.s === 'N' && gained.has(id)).map(([id]) => id);
+    owners = {}; let failed = 0;
+    for (const id of ids) {
+      try { const r = await M.api(`/players/${id}`); const x = r.player || r; if (x.ownedBy) owners[id] = x.ownedBy.name || x.ownedBy.walletAddress; }
+      catch (e) { if (e.blocked) throw e; if (++failed > 20) throw e; }
     }
-    if (owners) console.log(`Live owners refreshed for ${Object.keys(owners).length.toLocaleString()} fresh players.`);
-  } catch (e) { console.warn(`Owner refresh failed (${e.message}).`); owners = null; }
+    console.log(`Live owners refreshed for ${Object.keys(owners).length} of ${ids.length} fresh players who have gained.`);
+  } catch (e) { console.warn(`Owner refresh failed (${e.message}).`); owners = Object.keys(owners || {}).length ? owners : null; }
   if (!process.env.SINCE) {
     const jf = path.join(OUT, `seasons/S${st.season}/evening/${evDate}.json`);
     fs.mkdirSync(path.dirname(jf), { recursive: true });
