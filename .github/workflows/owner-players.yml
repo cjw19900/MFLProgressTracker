@@ -1,0 +1,22 @@
+name: One-off – owner's players + history (to scratch branch)
+on:
+  workflow_dispatch:
+    inputs:
+      owner: { description: 'Owner name', default: 'Sekret' }
+permissions: { contents: write }
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: '24' }
+      - run: npm ci --no-audit --no-fund
+      - run: mkdir out && node tools/owner-players.js
+        env: { OWNER: '${{ github.event.inputs.owner }}', OUT: out/owner.json, MFL_API_TOKEN: '${{ secrets.MFL_API_TOKEN }}' }
+      - name: Push to scratch branch owner-data
+        run: |
+          cd out && git init -q -b owner-data && git add . && git -c user.name=bot -c user.email=b@x commit -qm "owner pull"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" owner-data
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
