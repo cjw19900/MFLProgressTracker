@@ -298,6 +298,8 @@ const fmtDay = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day
 async function writeWorkbook(players, clubs, state, baseline, ft) {
   const fvFile = process.env.FV_FILE || path.join(OUT, 'reports', 'fair_value.json');
   const fvData = fs.existsSync(fvFile) ? JSON.parse(fs.readFileSync(fvFile, 'utf8')) : null;
+  const gridFile = path.join(path.dirname(fvFile), 'fv_model_grid.json');
+  const fvGrid = fs.existsSync(gridFile) ? JSON.parse(fs.readFileSync(gridFile, 'utf8')).grid : null;
   const sched = scheduleFor(state.season);
   const allDays = state.days.slice().sort();
   const allFiles = allDays.map(d => rd(`seasons/S${state.season}/days/${d}.json`, { changes: {}, rostered: [] }));
@@ -346,7 +348,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
     if (!isTeam(p)) continue;
     const best = M.bestPosition(p.positions, p);
     const fwdYears = FV.currentRetireBucket(p.retirementYears);
-    const fv = fvData ? FV.lookup(fvData.table, { ovr: best.ovr, age: p.age, pos: M.pooled(best.pos), fwdYears }) : null;
+    const fv = fvData ? FV.lookupWithModel(fvData.table, fvGrid, { ovr: best.ovr, age: p.age, pos: M.pooled(best.pos), fwdYears }) : null;
     let tot6 = 0, totO = 0;
     const daily = days.map((d, i) => {
       if (!rosterSets[i].has(p.id)) return null;
@@ -411,7 +413,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
     ['Total Change', 'Sum of the six attribute changes (PAC+SHO+PAS+DRI+DEF+PHY) only — OVR change is shown separately and is not added in.'],
     ['Rows', 'Players in a league team (clubs with a division; Arena and Development Center clubs excluded). All Players tab: unlisted players are hidden rows by default — unhide all rows to see everyone. First-Team Joiners tab shows everyone.'],
     ['Personal training day', 'Fresh-to-game players: day 1 = the first scheduled training day on which the player is in a league team (a column dated D = training on the morning of D, so run after ~09:30 UK). First Gain On Training Day # counts his own training days. Signal: day 1 exceptional, days 2-3 strong, days 4-10 good, later = late. Gains in a column include the previous evening\'s match, so a day-1 gain could rarely be a match gain. Early Gainers tab = gain on training days 1-3 and currently listed; BUY CHECK = listed at or below Fair Value. Tier Note flags OVR ending in 4 (tier break) or 3.'],
-    ['Fair Value', fvData ? `From sales report ${fvData.meta.from} to ${fvData.meta.to} (stats at sale, recency weighted). Retiring players valued by years left as shown (3 priced as 2), not age.` : 'No sales report yet — run the Sales Report workflow first.'],
+    ['Fair Value', fvData ? `From sales report ${fvData.meta.from} to ${fvData.meta.to} (stats at sale, recency weighted). Retiring players valued by years left as shown (3 priced as 2), not age. Where the table has too few sales (mostly OVR 80+), basis \'model\' = a smooth model over all sales (less certain). Fair Value Range = where half of real sales land (25th–75th percentile in a Dec 2026 backtest: FV was unbiased, median error ~22%). Sales via accepted offers ran ~25% below fixed-price buys of the same group.` : 'No sales report yet — run the Sales Report workflow first.'],
     ['First-team joiners', ft.apiBlocked ? 'NOT UPDATED this run: the MFL API blocked the request (token needed). Tab shows joiners confirmed so far.' : `In a real league team for the first time this season (no earlier league contract, no team progression before season start). ${ft.remaining ? ft.remaining + ' players still waiting to be checked (next run).' : 'All candidates checked.'}`],
   ].forEach(r => notes.addRow(r).commit());
   notes.commit();
@@ -419,7 +421,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
   const writeTab = (name, list, extra) => {
     const fixed = [
       ['ID', 10], ['Name', 24], ['OVR', 7], ['Position', 9], ['Age', 6], ['Retire yrs', 10], ['Owner', 20], ['Club', 22],
-      ['Listed Price', 12], ['Fair Value', 11], ['Listed − FV', 12], ['FV basis', 10],
+      ['Listed Price', 12], ['Fair Value', 11], ['Fair Value Range', 14], ['Listed − FV', 12], ['FV basis', 10],
       ...(extra ? [['Joined First Team On', 18], ['Previously In Arena', 11], ['First Training Day', 16], ['Training Days So Far', 14], ['First Gain On Training Day #', 14], ['First Gain Date', 14], ['Signal', 26], ['Tier Note', 34], ['Alert', 40]] : []),
       ['OVR Before', 11], ['Total OVR Δ', 11], ['Total Change (6 stats)', 20],
     ];
@@ -454,7 +456,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
       const p = r.p, v = r.v || {};
       const vals = [
         p.id, p.name, p.overall, r.best.pos, p.age, p.retirementYears ?? '', p.owner, p.clubName,
-        p.listPrice ?? '', r.fv ? r.fv.fairValue : '', r.fv && p.listPrice != null ? Math.round((p.listPrice - r.fv.fairValue) * 100) / 100 : '',
+        p.listPrice ?? '', r.fv ? r.fv.fairValue : '', (rg => rg ? `$${rg[0]}–$${rg[1]}` : '')(r.fv && FV.range(r.fv.fairValue, r.best.ovr, r.fv.basis)), r.fv && p.listPrice != null ? Math.round((p.listPrice - r.fv.fairValue) * 100) / 100 : '',
         r.fv ? r.fv.basis + (r.fv.unreliable ? ' (thin)' : '') : '',
         ...(extra ? [v.joined ? day(v.joined) : '', v.arena ? 'YES' : v.arenaChecked ? '' : '?', r.pt.firstDate || 'not yet', r.pt.n, r.pt.gainN ?? 'not yet', r.pt.gainDate || 'not yet', r.signal, r.tier, r.alert] : []),
         r.ovrBefore, r.totO, r.tot6,

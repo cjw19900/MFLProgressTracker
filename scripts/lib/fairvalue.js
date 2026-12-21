@@ -163,4 +163,21 @@ function lookup(table, player) {
 
 const round2 = x => (x == null ? null : Math.round(x * 100) / 100);
 
-module.exports = { filterSales, enforceAgeMonotonic, buildTable, lookup, retireBucket, currentRetireBucket, keysFor, weightedMedian, HALF_LIFE_NORMAL, HALF_LIFE_RETIRING };
+// Typical spread of real sale prices around Fair Value (25th-75th percentile of price / FV), from the 21 Dec 2026
+// backtest (6,000 sales in the 30 days after the table was built). Shown as "Fair Value Range".
+const RANGE_BANDS = [[50, 0.70, 1.25], [60, 0.71, 1.12], [65, 0.75, 1.20], [70, 0.87, 1.33], [75, 0.83, 1.26], [80, 0.85, 1.36], [85, 0.81, 1.43], [999, 0.80, 1.45]];
+function range(fairValue, ovr, basis) {
+  if (fairValue == null) return null;
+  const [, lo, hi] = RANGE_BANDS.find(b => ovr <= b[0]);
+  const wide = basis === 'model' ? 1.15 : 1; // model fill-ins are a bit less certain
+  return [Math.round(fairValue * lo / wide * 100) / 100, Math.round(fairValue * hi * wide * 100) / 100];
+}
+// Table first; where the table has no usable group, the model grid (scripts/fv-model.py) fills in, basis 'model'.
+function lookupWithModel(table, grid, player) {
+  const r = lookup(table, player);
+  if (r || !grid) return r;
+  const k = player.fwdYears !== undefined ? `${player.ovr}|R${player.fwdYears}|${player.pos}` : `${player.ovr}|${player.age}|${player.pos}`;
+  return grid[k] != null ? { fairValue: grid[k], basis: 'model', n: 0, unreliable: false } : null;
+}
+
+module.exports = { range, lookupWithModel, filterSales, enforceAgeMonotonic, buildTable, lookup, retireBucket, currentRetireBucket, keysFor, weightedMedian, HALF_LIFE_NORMAL, HALF_LIFE_RETIRING };

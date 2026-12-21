@@ -39,6 +39,13 @@ jobs:
           MFL_API_TOKEN: ${{ secrets.MFL_API_TOKEN }}
       - name: Build Fair Value + report
         run: rm -f api-data/reports/sales_report_*.xlsx && node code/scripts/build-fair-value.js api-data/imports/sales_rows_latest.json api-data
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Fair Value model grid (fills table gaps)
+        run: |
+          pip install --quiet scikit-learn pandas
+          node code/scripts/fv-model-rows.js api-data/imports/sales_rows_latest.json /tmp/sales_flat.json
+          python code/scripts/fv-model.py /tmp/sales_flat.json api-data/reports/fv_model_grid.json
       - name: Upload report
         if: always()
         uses: actions/upload-artifact@v4

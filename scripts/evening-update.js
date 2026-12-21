@@ -24,6 +24,7 @@ const isTeam = p => p.clubId != null && p.clubDivision != null;
   const V = (rd('state/firstteam.json', { verdicts: {} })).verdicts;
   const todayFile = rd(`seasons/S${st.season}/days/${new Date(since).toISOString().slice(0, 10)}.json`, { changes: {} });
   const fvFile = process.env.FV_FILE; const fvData = fvFile && fs.existsSync(fvFile) ? JSON.parse(fs.readFileSync(fvFile, 'utf8')) : null;
+  const gf = fvFile && path.join(path.dirname(fvFile), 'fv_model_grid.json'); const fvGrid = gf && fs.existsSync(gf) ? JSON.parse(fs.readFileSync(gf, 'utf8')).grid : null;
 
   const rostered = new Set(todayFile.rostered || []);
   const gains = {};
@@ -36,7 +37,7 @@ const isTeam = p => p.clubId != null && p.clubDivision != null;
 
   const rows = team.filter(p => gains[p.id]).map(p => {
     const best = M.bestPosition(p.positions, p);
-    const fv = fvData ? FV.lookup(fvData.table, { ovr: best.ovr, age: p.age, pos: M.pooled(best.pos), fwdYears: FV.currentRetireBucket(p.retirementYears) }) : null;
+    const fv = fvData ? FV.lookupWithModel(fvData.table, fvGrid, { ovr: best.ovr, age: p.age, pos: M.pooled(best.pos), fwdYears: FV.currentRetireBucket(p.retirementYears) }) : null;
     const v = V[p.id], fresh = !!(v && v.s === 'N');
     const morning = todayFile.changes[p.id] ? todayFile.changes[p.id][1] : 0;
     const late = rostered.size > 0 && !rostered.has(p.id); // joined a team after the morning build: missed training, not yet checked
