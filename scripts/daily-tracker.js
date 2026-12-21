@@ -492,6 +492,35 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
   fs.mkdirSync(path.join(OUT, 'latest'), { recursive: true });
   fs.copyFileSync(file, path.join(OUT, 'latest', 'tracker_latest.xlsx'));
   console.log(`Wrote ${file}: ${rows.length.toLocaleString()} players, ${rows.filter(r => r.joiner).length} first-team joiners.`);
+
+  // Compact data for the web dashboard (dashboard/index.html): fresh-to-game players, everyone listed, and the
+  // owners in DASH_OWNERS. Daily values = six-stat change per column (evening match columns separate), null = not in a team.
+  {
+    const owners = new Set((process.env.DASH_OWNERS || 'Sekret').split(',').map(x => x.trim()));
+    const colsD = [];
+    days.forEach((d, i) => {
+      if (evCols[i]) colsD.push({ label: `${fmtDay(prevDay(d))} ${matchLabel(d)}`, kind: 'm', i });
+      colsD.push({ label: `${fmtDay(d)} training`, kind: 't', i });
+    });
+    if (tonight) colsD.push({ label: `${fmtDay(lastDay)} evening (provisional)`, kind: 'n', i: tonightIdx });
+    const val = (r, c) => {
+      const dd = r.daily[c.i]; if (!dd) return null;
+      if (c.kind === 'm') return evCols[c.i].gains[r.p.id] || 0;
+      if (c.kind === 'n') return tg(r.p.id);
+      return evCols[c.i] ? dd[1] - (evCols[c.i].gains[r.p.id] || 0) : dd[1];
+    };
+    const pick = rows.filter(r => r.joiner || r.p.listPrice != null || owners.has(r.p.owner));
+    const out = pick.map(r => {
+      const rg = r.fv && FV.range(r.fv.fairValue, r.best.ovr, r.fv.basis);
+      const o = { id: r.p.id, n: r.p.name, o: r.p.overall, ob: r.ovrBefore, p: r.best.pos, a: r.p.age, ry: r.p.retirementYears ?? null,
+        ow: r.p.owner, c: r.p.clubName, l: r.p.listPrice ?? null, fv: r.fv ? r.fv.fairValue : null, lo: rg ? rg[0] : null, hi: rg ? rg[1] : null,
+        b: r.fv ? r.fv.basis : null, t6: r.tot6, to: r.totO, d: colsD.map(c => val(r, c)) };
+      if (r.joiner) Object.assign(o, { f: 1, pd: r.pt.n, g: r.pt.gainN, gd: r.pt.gainDate, sg: r.signal, ar: r.v && r.v.arena ? 1 : 0 });
+      return o;
+    });
+    fs.writeFileSync(path.join(OUT, 'latest', 'dashboard.json'), JSON.stringify({ generatedAt: Date.now(), season: state.season, cols: colsD.map(c => c.label), owners: [...owners], rows: out }));
+    console.log(`Dashboard data: ${out.length.toLocaleString()} players.`);
+  }
 }
 
 main().catch(e => { console.error(e); process.exit(1); });
