@@ -4,8 +4,6 @@ name: Progression research — Phase 1 collection
 # contracts, observations). Resumable: each run continues where the last stopped; scheduled runs exit
 # immediately once the sample is complete.
 on:
-  schedule:
-    - cron: '41 */6 * * *'
   workflow_dispatch:
 
 permissions:
