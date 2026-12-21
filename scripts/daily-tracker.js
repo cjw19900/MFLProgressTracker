@@ -434,9 +434,8 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
           plan.push({ type: 'match', i });
           cols.push({ header: `${fmtDay(prevDay(days[i]))} · ${matchLabel(days[i])} (evening) · Change`, width: 14, ...hid });
         }
-        plan.push({ type: 'day', i, k: 0 }); plan.push({ type: 'day', i, k: 1 });
+        plan.push({ type: 'day', i, k: 1 }); // daily OVR Δ columns dropped (Chris, 21 Dec): OVR shown at the start and in weekly totals only
         const tag = evCols[i] ? (sched && sched[days[i]] && sched[days[i]].training ? ' · training' : '') : (labels[i] ? ` · ${labels[i]}` : '');
-        cols.push({ header: `${fmtDay(days[i])}${tag} · OVR Δ`, width: 14, outlineLevel: w > 0 ? 1 : 0, hidden: w > 0 });
         cols.push({ header: `${fmtDay(days[i])}${tag} · Change`, width: 14, outlineLevel: w > 0 ? 1 : 0, hidden: w > 0 });
         if (tonight && i === tonightIdx) {
           plan.push({ type: 'tonight' });
