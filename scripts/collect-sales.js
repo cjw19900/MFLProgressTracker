@@ -3,7 +3,7 @@
 // with minDate, batched per training day). Writes the same per-sale rows format as the browser run, which
 // build-fair-value.js turns into fair_value.json + the sales report.
 //
-// env: DAYS (120), OUT (output rows file), MFL_API_TOKEN
+// env: DAYS (120), OUT (output rows file), MFL_API_TOKEN, FEED_BUDGET_MIN (optional: stop paging the feed after N minutes)
 'use strict';
 const fs = require('fs');
 const M = require('./lib/mfl');
@@ -35,6 +35,7 @@ const STATS = ['pace', 'shooting', 'passing', 'dribbling', 'defense', 'physical'
     }
     if (pages % 100 === 0) console.log(`  feed page ${pages}: ${sales.length} sales`);
     if (!fresh || oldest < cutoff) break;
+    if (process.env.FEED_BUDGET_MIN && Date.now() - t0 > Number(process.env.FEED_BUDGET_MIN) * 60000) { console.log(`Feed time budget reached at page ${pages}; oldest sale ${new Date(oldest).toISOString()}`); break; }
     before = page[page.length - 1].id;
   }
   console.log(`Feed: ${sales.length} sales in ${pages} pages`);
