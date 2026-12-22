@@ -12,15 +12,16 @@ async function pages(name, base, idKey, cursor, maxPages) {
     const arr = Array.isArray(r) ? r : (r.items || r.contracts || r.offers || r.listings || []);
     if (i === 0) note(name, 'first page keys:', Array.isArray(r) ? 'array' : Object.keys(r).join(','), 'items', arr.length);
     if (!arr.length) break; all.push(...arr);
-    before = arr[arr.length - 1][idKey]; if (arr.length < 25 || before == null) break;
+    before = arr[arr.length - 1][idKey]; if (arr.length < 20 || before == null) break;
   }
   note(name, 'total', all.length); save(`${name}.json`, all); return all;
 }
 (async () => {
-  await pages('contracts_feed', '/contracts/feed?limit=50', 'id', 'beforeId', 300);
-  for (const st of ['BOUGHT', 'ACCEPTED', 'AVAILABLE']) await pages(`offers_${st}`, `/marketplace/offers?assetType=PLAYER&status=${st}&limit=50`, 'id', 'beforeOfferId', 120);
-  await pages('offers_any', '/marketplace/offers?assetType=PLAYER&limit=50&past=true', 'id', 'beforeOfferId', 60);
-  await pages('listings_feed', '/listings/feed?assetType=PLAYER&limit=50', 'listingResourceId', 'beforeListingId', 300);
+  await pages('contracts_feed', '/contracts/feed?limit=20', 'id', 'beforeId', 300);
+  for (const st of ['BOUGHT', 'AVAILABLE', 'REJECTED', 'CANCELED']) await pages(`offers_${st}`, `/marketplace/offers?assetType=players&status=${st}&limit=50`, 'id', 'beforeOfferId', 120);
+  await pages('offers_any', '/marketplace/offers?assetType=players&limit=50&past=true', 'id', 'beforeOfferId', 60);
+  await pages('listings_feed', '/listings/feed?assetType=PLAYER&limit=25', 'id', 'beforeListingId', 300);
+  if (process.env.SKIP_STATS) { save('log.json', log); return; }
   // previous-season official stats for players in league teams (batches of 100 ids)
   const m = await M.getManifest('active');
   const b = [m, ...(m.previous || [])].filter(x => x.trigger !== 'MANUAL').sort((a, c) => c.generatedAt - a.generatedAt)[0];
