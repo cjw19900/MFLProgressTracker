@@ -423,7 +423,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
       ['ID', 10], ['Name', 24], ['OVR', 7], ['Position', 9], ['Age', 6], ['Retire yrs', 10], ['Owner', 20], ['Club', 22],
       ['Listed Price', 12], ['Fair Value', 11], ['Fair Value Range', 14], ['Listed − FV', 12], ['FV basis', 10],
       ...(extra ? [['Joined First Team On', 18], ['Previously In Arena', 11], ['First Training Day', 16], ['Training Days So Far', 14], ['First Gain On Training Day #', 14], ['First Gain Date', 14], ['Signal', 26], ['Tier Note', 34], ['Alert', 40]] : []),
-      ['OVR Before', 11], ['Total OVR Δ', 11], ['Total Change (6 stats)', 20],
+      ['Stat Pts To Next OVR', 11], ['OVR Before', 11], ['Total OVR Δ', 11], ['Total Change (6 stats)', 20],
     ];
     const cols = fixed.map(([h, w]) => ({ header: h, width: w }));
     // Day columns: week 1 visible; later weeks grouped (collapsed) with a visible weekly total after each week.
@@ -459,7 +459,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
         p.listPrice ?? '', r.fv ? r.fv.fairValue : '', (rg => rg ? `$${rg[0]}–$${rg[1]}` : '')(r.fv && FV.range(r.fv.fairValue, r.best.ovr, r.fv.basis)), r.fv && p.listPrice != null ? Math.round((p.listPrice - r.fv.fairValue) * 100) / 100 : '',
         r.fv ? r.fv.basis + (r.fv.unreliable ? ' (thin)' : '') : '',
         ...(extra ? [v.joined ? day(v.joined) : '', v.arena ? 'YES' : v.arenaChecked ? '' : '?', r.pt.firstDate || 'not yet', r.pt.n, r.pt.gainN ?? 'not yet', r.pt.gainDate || 'not yet', r.signal, r.tier, r.alert] : []),
-        r.ovrBefore, r.totO, r.tot6,
+        M.pointsToNextOvr(r.best.pos, p) ?? '', r.ovrBefore, r.totO, r.tot6,
       ];
       for (const c of plan) {
         if (c.type === 'match') { const d = r.daily[c.i]; vals.push(d ? (evCols[c.i].gains[p.id] || 0) : '–'); }
@@ -514,7 +514,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
       const rg = r.fv && FV.range(r.fv.fairValue, r.best.ovr, r.fv.basis);
       const o = { id: r.p.id, n: r.p.name, o: r.p.overall, ob: r.ovrBefore, p: r.best.pos, a: r.p.age, ry: r.p.retirementYears ?? null,
         ow: r.p.owner, c: r.p.clubName, l: r.p.listPrice ?? null, fv: r.fv ? r.fv.fairValue : null, lo: rg ? rg[0] : null, hi: rg ? rg[1] : null,
-        b: r.fv ? r.fv.basis : null, t6: r.tot6, to: r.totO, d: colsD.map(c => val(r, c)) };
+        b: r.fv ? r.fv.basis : null, nx: M.pointsToNextOvr(r.best.pos, r.p), t6: r.tot6, to: r.totO, d: colsD.map(c => val(r, c)) };
       if (r.joiner) Object.assign(o, { f: 1, pd: r.pt.n, g: r.pt.gainN, gd: r.pt.gainDate, sg: r.signal, ar: r.v && r.v.arena ? 1 : 0 });
       return o;
     });

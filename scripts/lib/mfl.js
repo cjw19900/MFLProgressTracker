@@ -166,6 +166,17 @@ function bestPosition(positions, stats) {
   return best || { pos: positions[0] || '?', ovr: stats.overall };
 }
 
+// Fewest single-stat +1 gains needed to tick the position's OVR up by 1 (the game rounds the weighted sum).
+// Dec 2026 sales history: buyers pay only ~3% more for a player 1 point from the next OVR than one who just rounded up.
+function pointsToNextOvr(pos, s) {
+  const c = COEF[pos]; if (!c) return null;
+  const v = [s.pace, s.shooting, s.passing, s.dribbling, s.defense, s.physical];
+  const raw = v.reduce((t, x, i) => t + x * c[i], 0), need = Math.round(raw) + 0.5 - raw;
+  let best = null;
+  c.forEach(w => { if (w > 0) { const n = Math.max(1, Math.ceil(need / w - 1e-9)); if (best == null || n < best) best = n; } });
+  return best;
+}
+
 const six = s => s.pace + s.shooting + s.passing + s.dribbling + s.defense + s.physical;
 
 // ---------- history ----------
@@ -181,6 +192,6 @@ function statsAt(history, ts) {
 const newAgesAfter = (history, ts) => history.filter(e => e.reasonType === 'NEW_AGE' && e.date > ts).length;
 
 module.exports = {
-  api, sleep, parseCsv, downloadExport, getManifest, ovrAt, bestPosition, pooled, six, statsAt, newAgesAfter,
+  api, sleep, parseCsv, downloadExport, getManifest, ovrAt, bestPosition, pooled, six, pointsToNextOvr, statsAt, newAgesAfter,
   callCount: () => callCount, problems, TOKEN, RATE_MS,
 };

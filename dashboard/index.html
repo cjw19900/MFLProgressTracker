@@ -80,13 +80,14 @@ const COLS = {
   last: { h: 'Last 3 cols', v: r => (r.d || []).slice(-3).reduce((t, x) => t + (x || 0), 0), html: r => (r.d || []).slice(-3).map(x => x == null ? '·' : x ? `<span class="gain">+${x}</span>` : '0').join(' ') },
   sig: { h: 'Signal', v: r => r.g == null ? 99 : r.g, html: r => { const g = r.g; const cls = g == null ? 's0' : g === 1 ? 's1' : g <= 3 ? 's2' : g <= 10 ? 's3' : 's0'; return `<span class="pill ${cls}">${r.sg || ''}</span>`; } },
   day: { h: 'Day', num: 1, v: r => r.pd },
+  nx: { h: 'Pts to +1 OVR', num: 1, v: r => r.nx, html: r => r.nx == null ? '' : r.nx <= 1 ? `<span class="good">${r.nx}</span>` : r.nx },
   ry: { h: 'Retire yrs', num: 1, v: r => r.ry },
 };
 const VIEWS = {
-  early: { cols: ['name', 'ovr', 'pos', 'age', 'sig', 't6', 'last', 'list', 'fv', 'ratio', 'owner'], rows: r => r.f && r.g != null && r.g <= 3, sort: ['sig', 1] },
-  fresh: { cols: ['name', 'ovr', 'pos', 'age', 'day', 'sig', 't6', 'last', 'list', 'fv', 'range', 'owner', 'club'], rows: r => r.f, sort: ['t6', -1] },
-  market: { cols: ['name', 'ovr', 'pos', 'age', 'ry', 'list', 'fv', 'range', 'ratio', 't6', 'sig', 'owner'], rows: r => r.l != null, sort: ['ratio', 1] },
-  mine: { cols: ['name', 'ovr', 'pos', 'age', 'ry', 't6', 'last', 'list', 'fv', 'range', 'ratio', 'club'], rows: r => r.ow === ($('owner').value || '').trim(), sort: ['fv', -1] },
+  early: { cols: ['name', 'ovr', 'nx', 'pos', 'age', 'sig', 't6', 'last', 'list', 'fv', 'ratio', 'owner'], rows: r => r.f && r.g != null && r.g <= 3, sort: ['sig', 1] },
+  fresh: { cols: ['name', 'ovr', 'nx', 'pos', 'age', 'day', 'sig', 't6', 'last', 'list', 'fv', 'range', 'owner', 'club'], rows: r => r.f, sort: ['t6', -1] },
+  market: { cols: ['name', 'ovr', 'nx', 'pos', 'age', 'ry', 'list', 'fv', 'range', 'ratio', 't6', 'sig', 'owner'], rows: r => r.l != null, sort: ['ratio', 1] },
+  mine: { cols: ['name', 'ovr', 'nx', 'pos', 'age', 'ry', 't6', 'last', 'list', 'fv', 'range', 'ratio', 'club'], rows: r => r.ow === ($('owner').value || '').trim(), sort: ['fv', -1] },
 };
 function render() {
   if (!D) return;
