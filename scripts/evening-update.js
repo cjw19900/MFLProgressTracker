@@ -49,16 +49,14 @@ const isTeam = p => p.clubId != null && p.clubDivision != null;
   // Live market state, so the evening workbook doesn't show players bought or delisted since the 09:00 export.
   let listings = null, owners = null;
   try {
-    listings = {}; var snap = {}; let before = null, pages = 0;
+    listings = {}; let before = null, pages = 0;
     for (;;) {
       const page = await M.api(`/listings?type=PLAYER&status=AVAILABLE&limit=50${before ? `&beforeListingId=${before}` : ''}`);
       if (!Array.isArray(page) || !page.length) break;
-      for (const l of page) if (l.player && l.player.id != null) { listings[l.player.id] = Number(l.price); snap[l.player.id] = [Number(l.price), l.createdDateTime || null, l.listingResourceId]; }
+      for (const l of page) if (l.player && l.player.id != null) { listings[l.player.id] = Number(l.price); }
       pages++; before = page[page.length - 1].listingResourceId;
       if (page.length < 50 || !before || pages > 2000) break;
     }
-    // Nightly listings snapshot (time-to-sell research): player -> [price, listed at, listing id]
-    { const f = path.join(OUT, `seasons/S${st.season}/listings/${new Date().toISOString().slice(0, 10)}.json`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(snap)); }
     console.log(`Live listings: ${Object.keys(listings).length.toLocaleString()} players listed now (${pages} pages).`);
   } catch (e) { console.warn(`Live listings failed (${e.message}); evening workbook keeps the morning listing prices.`); listings = null; }
   // Live owners for fresh-to-game players who have gained this season (bulk lookup by ID isn't supported: one call each).
