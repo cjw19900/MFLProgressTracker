@@ -12,9 +12,9 @@ jobs:
         with: { node-version: '24' }
       - run: npm ci --no-audit --no-fund
       - run: mkdir out && node tools/signals-pull.js
-        env: { OUT_DIR: out, SKIP_STATS: '1', MFL_API_TOKEN: '${{ secrets.MFL_API_TOKEN }}' }
-      - name: Push to scratch branch signals-data2
+        env: { OUT_DIR: out, ONLY_STATS: '1', MFL_API_TOKEN: '${{ secrets.MFL_API_TOKEN }}' }
+      - name: Push to scratch branch signals-data3
         run: |
-          cd out && git init -q -b signals-data2 && git add . && git -c user.name=bot -c user.email=b@x commit -qm "owner pull"
-          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" signals-data2
+          cd out && git init -q -b signals-data3 && git add . && git -c user.name=bot -c user.email=b@x commit -qm "owner pull"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" signals-data3
         env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
