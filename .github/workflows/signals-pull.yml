@@ -1,0 +1,20 @@
+name: One-off – signals raw pull (to scratch branch)
+on:
+  workflow_dispatch:
+permissions: { contents: write }
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: '24' }
+      - run: npm ci --no-audit --no-fund
+      - run: mkdir out && node tools/signals-pull.js
+        env: { OUT_DIR: out, MFL_API_TOKEN: '${{ secrets.MFL_API_TOKEN }}' }
+      - name: Push to scratch branch signals-data
+        run: |
+          cd out && git init -q -b signals-data && git add . && git -c user.name=bot -c user.email=b@x commit -qm "owner pull"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" signals-data
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
