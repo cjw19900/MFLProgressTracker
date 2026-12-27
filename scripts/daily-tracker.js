@@ -500,7 +500,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
     const colsD = [];
     days.forEach((d, i) => {
       if (evCols[i]) colsD.push({ label: `${fmtDay(prevDay(d))} ${matchLabel(d)}`, kind: 'm', i });
-      colsD.push({ label: `${fmtDay(d)} training`, kind: 't', i });
+      colsD.push({ label: evCols[i] ? `${fmtDay(d)} training` : `${fmtDay(d)}${labels[i] ? ' ' + labels[i] : ''}`, kind: 't', i });
     });
     if (tonight) colsD.push({ label: `${fmtDay(lastDay)} evening (provisional)`, kind: 'n', i: tonightIdx });
     const val = (r, c) => {
