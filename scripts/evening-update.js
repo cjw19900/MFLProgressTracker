@@ -47,13 +47,13 @@ const isTeam = p => p.clubId != null && p.clubDivision != null;
   const date = new Date().toISOString().slice(0, 10);
   const evDate = new Date(since).toISOString().slice(0, 10);
   // Live market state, so the evening workbook doesn't show players bought or delisted since the 09:00 export.
-  let listings = null, owners = null;
+  let listings = null, owners = null; const listOwners = {};
   try {
     listings = {}; let before = null, pages = 0;
     for (;;) {
       const page = await M.api(`/listings?type=PLAYER&status=AVAILABLE&limit=50${before ? `&beforeListingId=${before}` : ''}`);
       if (!Array.isArray(page) || !page.length) break;
-      for (const l of page) if (l.player && l.player.id != null) { listings[l.player.id] = Number(l.price); }
+      for (const l of page) if (l.player && l.player.id != null) { listings[l.player.id] = Number(l.price); const ob = l.player.ownedBy; if (ob) listOwners[l.player.id] = ob.name || ob.walletAddress; }
       pages++; before = page[page.length - 1].listingResourceId;
       if (page.length < 50 || !before || pages > 2000) break;
     }
@@ -63,13 +63,19 @@ const isTeam = p => p.clubId != null && p.clubDivision != null;
   try {
     const gained = new Set(Object.keys(gains));
     for (const d of st.days || []) { const f = rd(`seasons/S${st.season}/days/${d}.json`, { changes: {} }); for (const [id, c] of Object.entries(f.changes)) if (c[1] > 0) gained.add(id); }
-    const ids = Object.entries(V).filter(([id, v]) => v.s === 'N' && gained.has(id)).map(([id]) => id);
+    // Listed players' owners come free with the listings; look up the rest one by one, capped (the full set hit the
+    // 60-minute limit on 27 Dec at ~4,400 calls). Priority: gained tonight, then youngest.
+    const cap = Number(process.env.OWNER_LOOKUP_CAP || 900);
+    const age = Object.fromEntries(team.map(p => [String(p.id), p.age]));
+    const ids = Object.entries(V).filter(([id, v]) => v.s === 'N' && gained.has(id) && !listOwners[id]).map(([id]) => id)
+      .sort((a, b) => (!!gains[b] - !!gains[a]) || (age[a] ?? 99) - (age[b] ?? 99)).slice(0, cap);
     owners = {}; let failed = 0;
     for (const id of ids) {
       try { const r = await M.api(`/players/${id}`); const x = r.player || r; if (x.ownedBy) owners[id] = x.ownedBy.name || x.ownedBy.walletAddress; }
       catch (e) { if (e.blocked) throw e; if (++failed > 20) throw e; }
     }
-    console.log(`Live owners refreshed for ${Object.keys(owners).length} of ${ids.length} fresh players who have gained.`);
+    Object.assign(owners, listOwners);
+    console.log(`Live owners: ${Object.keys(listOwners).length.toLocaleString()} from listings + ${ids.length} looked up (cap ${cap}).`);
   } catch (e) { console.warn(`Owner refresh failed (${e.message}).`); owners = Object.keys(owners || {}).length ? owners : null; }
   if (!process.env.SINCE) {
     const jf = path.join(OUT, `seasons/S${st.season}/evening/${evDate}.json`);

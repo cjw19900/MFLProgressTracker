@@ -12,7 +12,7 @@ jobs:
   evening:
     runs-on: ubuntu-latest
     concurrency: { group: api-data, cancel-in-progress: false }
-    timeout-minutes: 60
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v5
         with: { path: code }
