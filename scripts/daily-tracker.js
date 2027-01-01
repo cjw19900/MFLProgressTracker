@@ -286,6 +286,11 @@ function scheduleFor(season) {
   const f = path.join(__dirname, '..', 'config', `schedule-S${season}.json`);
   return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')).days : null;
 }
+function midseasonWindow(season) {
+  const f = path.join(__dirname, '..', 'config', `schedule-S${season}.json`);
+  const w = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')).midseasonWindow : null;
+  return w ? { ...w, t0: Date.parse(w.from + 'T00:00:00Z') } : null;
+}
 function dayLabel(sched, date) {
   if (!sched) return null;
   const prev = new Date(Date.parse(date + 'T12:00:00Z') - 86400000).toISOString().slice(0, 10);
@@ -301,6 +306,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
   const gridFile = path.join(path.dirname(fvFile), 'fv_model_grid.json');
   const fvGrid = fs.existsSync(gridFile) ? JSON.parse(fs.readFileSync(gridFile, 'utf8')).grid : null;
   const sched = scheduleFor(state.season);
+  const msw = midseasonWindow(state.season);
   const allDays = state.days.slice().sort();
   const allFiles = allDays.map(d => rd(`seasons/S${state.season}/days/${d}.json`, { changes: {}, rostered: [] }));
   // Days with no progression (registrations, reward day, off days) get no column. Their (zero) change still counts in totals.
@@ -315,7 +321,8 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
   const prevDay = d => new Date(Date.parse(d + 'T12:00:00Z') - 86400000).toISOString().slice(0, 10);
   const evOf = d => rd(`seasons/S${state.season}/evening/${prevDay(d)}.json`, null);
   const evAll = allDays.map(evOf);
-  const evCols = days.map(evOf);
+  // No match that evening (e.g. 30-31 Dec): no separate column; the handful of stray gains stay in the next training column.
+  const evCols = days.map(d => (sched && !((sched[prevDay(d)] || {}).matches || []).length) ? null : evOf(d));
   const matchLabel = d => { const m = sched && sched[prevDay(d)] && sched[prevDay(d)].matches; return m && m.length ? m.join(' + ') : 'matches'; };
   const rosterSets = dayFiles.map(f => new Set(f.rostered));
   // Tonight: an evening snapshot taken after the latest build (no next-morning column yet) gets a provisional column
@@ -362,6 +369,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
     rows.push({
       p, best, fv, daily, tot6, totO, ovrBefore: b ? b[0] : p.overall, v,
       joiner: v && v.s === 'N',
+      mid: !!(msw && v && v.s === 'N' && v.joined && v.joined >= msw.t0), // first-ever league team came in/after the mid-season window
     });
   }
   rows.sort((a, b) => b.tot6 - a.tot6 || b.totO - a.totO);
@@ -412,6 +420,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
     ['Evening split', 'When an evening match snapshot exists, that night\'s match gains get their own "(evening) · Change" column dated the match day, and the next morning\'s column shows training only. OVR Δ stays on the morning column (it includes the match). Nights without a snapshot stay combined ("MD + training"). Totals are the same either way.'],
     ['Total Change', 'Sum of the six attribute changes (PAC+SHO+PAS+DRI+DEF+PHY) only — OVR change is shown separately and is not added in.'],
     ['Rows', 'Players in a league team (clubs with a division; Arena and Development Center clubs excluded). All Players tab: unlisted players are hidden rows by default — unhide all rows to see everyone. First-Team Joiners tab shows everyone.'],
+    ['Mid-season first timers', msw ? `Players whose first-ever league team contract is dated ${msw.from} or later (mid-season window ${msw.from} to ${msw.to}). Same first-timer test as First-Team Joiners: no stat gain and no league contract before this season. Their training day 1 is their own, so signals compare like for like with players who started on 16 Dec.` : 'No window set for this season.'],
     ['Personal training day', 'Fresh-to-game players: day 1 = the first scheduled training day on which the player is in a league team (a column dated D = training on the morning of D, so run after ~09:30 UK). First Gain On Training Day # counts his own training days. Signal: day 1 exceptional, days 2-3 strong, days 4-10 good, later = late. Gains in a column include the previous evening\'s match, so a day-1 gain could rarely be a match gain. Early Gainers tab = gain on training days 1-3 and currently listed; BUY CHECK = listed at or below Fair Value. Tier Note flags OVR ending in 4 (tier break) or 3.'],
     ['Fair Value', fvData ? `From sales report ${fvData.meta.from} to ${fvData.meta.to} (stats at sale, recency weighted). Retiring players valued by years left as shown (3 priced as 2), not age. Where the table has too few sales (mostly OVR 80+), basis \'model\' = a smooth model over all sales (less certain). Fair Value Range = where half of real sales land (25th–75th percentile in a Dec 2026 backtest: FV was unbiased, median error ~22%). Sales via accepted offers ran ~25% below fixed-price buys of the same group.` : 'No sales report yet — run the Sales Report workflow first.'],
     ['First-team joiners', ft.apiBlocked ? 'NOT UPDATED this run: the MFL API blocked the request (token needed). Tab shows joiners confirmed so far.' : `In a real league team for the first time this season (no earlier league contract, no team progression before season start). ${ft.remaining ? ft.remaining + ' players still waiting to be checked (next run).' : 'All candidates checked.'}`],
@@ -475,6 +484,8 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
   };
   writeTab('All Players', rows, false);
   writeTab('First-Team Joiners', rows.filter(r => r.joiner), true);
+  // Same columns, only players whose first-ever league team came in the mid-season window or later. They stay in the tab above too.
+  if (msw && Date.now() >= msw.t0) writeTab('Mid-Season First Timers', rows.filter(r => r.mid), true);
   // Tab 3: early gainers (personal training days 1-3) currently listed on the market, best signal first.
   {
     const eg = rows.filter(r => r.early && r.p.listPrice != null).sort((a, b) => a.pt.gainN - b.pt.gainN || ratio(a) - ratio(b) || a.p.age - b.p.age);
@@ -491,7 +502,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
   // Fixed-name copy so there's one link that always opens the latest workbook.
   fs.mkdirSync(path.join(OUT, 'latest'), { recursive: true });
   fs.copyFileSync(file, path.join(OUT, 'latest', 'tracker_latest.xlsx'));
-  console.log(`Wrote ${file}: ${rows.length.toLocaleString()} players, ${rows.filter(r => r.joiner).length} first-team joiners.`);
+  console.log(`Wrote ${file}: ${rows.length.toLocaleString()} players, ${rows.filter(r => r.joiner).length} first-team joiners, ${rows.filter(r => r.mid).length} of them mid-season first timers.`);
 
   // Compact data for the web dashboard (dashboard/index.html): fresh-to-game players, everyone listed, and the
   // owners in DASH_OWNERS. Daily values = six-stat change per column (evening match columns separate), null = not in a team.
@@ -515,7 +526,7 @@ async function writeWorkbook(players, clubs, state, baseline, ft) {
       const o = { id: r.p.id, n: r.p.name, o: r.p.overall, ob: r.ovrBefore, p: r.best.pos, a: r.p.age, ry: r.p.retirementYears ?? null,
         ow: r.p.owner, c: r.p.clubName, l: r.p.listPrice ?? null, fv: r.fv ? r.fv.fairValue : null, lo: rg ? rg[0] : null, hi: rg ? rg[1] : null,
         b: r.fv ? r.fv.basis : null, nx: M.pointsToNextOvr(r.best.pos, r.p), t6: r.tot6, to: r.totO, d: colsD.map(c => val(r, c)) };
-      if (r.joiner) Object.assign(o, { f: 1, pd: r.pt.n, g: r.pt.gainN, gd: r.pt.gainDate, sg: r.signal, ar: r.v && r.v.arena ? 1 : 0 });
+      if (r.joiner) Object.assign(o, { f: 1, ms: r.mid ? 1 : 0, j: r.v.joined ? day(r.v.joined) : null, pd: r.pt.n, g: r.pt.gainN, gd: r.pt.gainDate, sg: r.signal, ar: r.v && r.v.arena ? 1 : 0 });
       return o;
     });
     fs.writeFileSync(path.join(OUT, 'latest', 'dashboard.json'), JSON.stringify({ generatedAt: Date.now(), season: state.season, cols: colsD.map(c => c.label), owners: [...owners], rows: out }));

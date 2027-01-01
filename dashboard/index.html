@@ -38,6 +38,7 @@
   <nav id="tabs">
     <button data-t="early" class="on">Early gainers</button>
     <button data-t="fresh">Fresh players</button>
+    <button data-t="mid">Mid-season first timers</button>
     <button data-t="market">Market</button>
     <button data-t="mine">My players</button>
   </nav>
@@ -64,6 +65,7 @@ const money = x => x == null ? '' : '$' + (x >= 100 ? Math.round(x) : x.toFixed(
 const NOTES = {
   early: 'Fresh-to-game players whose first gain came on their own training day 1–3 (a match gain counts on the day it was played). Historically: day-1 gainers made ~13 stat points the next season, day 2–3 ~9, no gain by day 10 ~3.',
   fresh: 'Every fresh-to-game player in a league team. Day = his own training days so far.',
+  mid: 'Players whose first-ever league team came in the mid-season window (from 30 Dec). Day = their own training days so far, so day 1–3 gains mean the same as they did on 16–18 Dec. Also included in Fresh players.',
   market: 'Everyone listed (fresh or not) who is in a league team. Accepted offers typically go ~25% below fixed-price buys.',
   mine: 'Players owned by the name below (saved on this device).',
 };
@@ -80,12 +82,14 @@ const COLS = {
   last: { h: 'Last 3 cols', v: r => (r.d || []).slice(-3).reduce((t, x) => t + (x || 0), 0), html: r => (r.d || []).slice(-3).map(x => x == null ? '·' : x ? `<span class="gain">+${x}</span>` : '0').join(' ') },
   sig: { h: 'Signal', v: r => r.g == null ? 99 : r.g, html: r => { const g = r.g; const cls = g == null ? 's0' : g === 1 ? 's1' : g <= 3 ? 's2' : g <= 10 ? 's3' : 's0'; return `<span class="pill ${cls}">${r.sg || ''}</span>`; } },
   day: { h: 'Day', num: 1, v: r => r.pd },
+  joined: { h: 'Joined', v: r => r.j, html: r => r.j ? r.j.slice(8, 10) + '/' + r.j.slice(5, 7) : '' },
   nx: { h: 'Pts to +1 OVR', num: 1, v: r => r.nx, html: r => r.nx == null ? '' : r.nx <= 1 ? `<span class="good">${r.nx}</span>` : r.nx },
   ry: { h: 'Retire yrs', num: 1, v: r => r.ry },
 };
 const VIEWS = {
   early: { cols: ['name', 'ovr', 'nx', 'pos', 'age', 'sig', 't6', 'last', 'list', 'fv', 'ratio', 'owner'], rows: r => r.f && r.g != null && r.g <= 3, sort: ['sig', 1] },
   fresh: { cols: ['name', 'ovr', 'nx', 'pos', 'age', 'day', 'sig', 't6', 'last', 'list', 'fv', 'range', 'owner', 'club'], rows: r => r.f, sort: ['t6', -1] },
+  mid: { cols: ['name', 'ovr', 'nx', 'pos', 'age', 'joined', 'day', 'sig', 't6', 'list', 'fv', 'range', 'ratio', 'owner', 'club'], rows: r => r.ms, sort: ['fv', -1] },
   market: { cols: ['name', 'ovr', 'nx', 'pos', 'age', 'ry', 'list', 'fv', 'range', 'ratio', 't6', 'sig', 'owner'], rows: r => r.l != null, sort: ['ratio', 1] },
   mine: { cols: ['name', 'ovr', 'nx', 'pos', 'age', 'ry', 't6', 'last', 'list', 'fv', 'range', 'ratio', 'club'], rows: r => r.ow === ($('owner').value || '').trim(), sort: ['fv', -1] },
 };
